@@ -9,8 +9,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.navigation.NavigationBarView;
 import com.google.android.material.color.MaterialColors;
 import dev.moduled.manager.R;
 import dev.moduled.manager.TModulesApplication;
@@ -33,10 +35,16 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
         LinearLayout root = findViewById(R.id.screen_root);
         Insets.applySystemBars(root);
         toolbar = findViewById(R.id.toolbar);
+        toolbar.setTitleCentered(false);
         content = findViewById(R.id.screen_content);
         if (showsUpNavigation()) {
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back);
-            toolbar.setNavigationOnClickListener(v -> finish());
+            toolbar.setNavigationIconTint(themeColor(
+                    com.google.android.material.R.attr.colorOnSurfaceVariant));
+            // Keep toolbar Up consistent with the system back dispatcher so child
+            // screens can protect unsaved changes.
+            toolbar.setNavigationOnClickListener(v ->
+                    getOnBackPressedDispatcher().onBackPressed());
         }
         onCreateScreen(savedInstanceState);
         addBottomNavigation(root);
@@ -55,7 +63,12 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
         BottomNavigationView navigation = new BottomNavigationView(this);
         navigation.inflateMenu(R.menu.main_navigation);
         navigation.setLabelVisibilityMode(
-                com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED);
+                NavigationBarView.LABEL_VISIBILITY_LABELED);
+        navigation.setBackgroundColor(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainer));
+        navigation.setItemActiveIndicatorColor(ColorStateList.valueOf(themeColor(
+                com.google.android.material.R.attr.colorSecondaryContainer)));
+        navigation.setElevation(0f);
         navigation.setSelectedItemId(selected);
         navigation.setOnItemSelectedListener(item -> {
             if (item.getItemId() == selected) {
@@ -129,7 +142,7 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
                 new com.google.android.material.button.MaterialButton(this);
         button.setText(text);
         button.setMinHeight(dp(52));
-        button.setCornerRadius(dp(18));
+        button.setCornerRadius(dp(16));
         int container = themeColor(com.google.android.material.R.attr.colorSecondaryContainer);
         int onContainer = themeColor(com.google.android.material.R.attr.colorOnSecondaryContainer);
         int onSurface = themeColor(com.google.android.material.R.attr.colorOnSurface);
@@ -155,6 +168,8 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
         android.widget.TextView view = new android.widget.TextView(this);
         view.setText(text);
         view.setTextAppearance(R.style.Widget_Moduled_SectionTitle);
+        ViewCompat.setAccessibilityHeading(view, true);
+        view.setPadding(0, dp(16), 0, dp(8));
         return view;
     }
 

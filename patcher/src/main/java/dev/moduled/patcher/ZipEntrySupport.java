@@ -1,0 +1,433 @@
+package dev.moduled.patcher;
+
+import dev.moduled.core.Result;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Arrays;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** ZIP operations used by the APK analyzer and repacker. */
+final class ZipEntrySupport {
+    // APKs may legitimately expand beyond their compressed file size. Bound both
+    // inflation work and metadata retained by analysis/planning independently.
+    static final long MAX_APK_UNPACKED_BYTES = 4 * dev.moduled.core.Limits.MAX_APK_FILE_BYTES;
+    static final int MAX_APK_ENTRIES = 100_000;
+    static final long MAX_ENTRY_NAME_CHARS = 8L * 1024 * 1024;
+    private static final int BUFFER_SIZE = 64 * 1024;
+    private static final OutputStream DISCARD = new OutputStream() {
+        @Override
+        public void write(int b) {
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+        }
+    };
+
+    private ZipEntrySupport() {
+    }
+
+    static Result<byte[]> read(ZipFile zip, ZipEntry entry, long limit) {
+        return read(zip, entry, limit, null);
+    }
+
+    static Result<byte[]> read(ZipFile zip, ZipEntry entry, long limit, ExpansionBudget budget) {
+        if (!supported(entry)) {
+            return unsupported(entry);
+        }
+        Result<Void> size = checkDeclaredSize(entry, limit);
+        if (!size.isOk()) {
+            return Result.fail(size.errorCode(), size.errorMessage());
+        }
+        try (InputStream in = zip.getInputStream(entry)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream(initialCapacity(entry));
+            Result<Long> copied = transfer(in, out, entry, limit, budget);
+            if (!copied.isOk()) {
+                return Result.fail(copied.errorCode(), copied.errorMessage());
+            }
+            return Result.ok(out.toByteArray());
+        } catch (IOException e) {
+            return unreadable(entry, e);
+        }
+    }
+
+    static Result<Void> verify(ZipFile zip, ZipEntry entry, long limit) {
+        return verify(zip, entry, limit, null);
+    }
+
+    static Result<Void> verify(ZipFile zip, ZipEntry entry, long limit, ExpansionBudget budget) {
+        if (!supported(entry)) {
+            return unsupported(entry);
+        }
+        Result<Void> size = checkDeclaredSize(entry, limit);
+        if (!size.isOk()) {
+            return size;
+        }
+        try (InputStream in = zip.getInputStream(entry)) {
+            Result<Long> copied = transfer(in, DISCARD, entry, limit, budget);
+            return copied.isOk()
+                    ? Result.ok(null)
+                    : Result.fail(copied.errorCode(), copied.errorMessage());
+        } catch (IOException e) {
+            return unreadable(entry, e);
+        }
+    }
+
+    static Result<Boolean> containsAscii(ZipFile zip, ZipEntry entry, String needle, long limit) {
+        return containsAscii(zip, entry, needle, limit, null);
+    }
+
+    static Result<Boolean> containsAscii(ZipFile zip, ZipEntry entry, String needle,
+                                         long limit, ExpansionBudget budget) {
+        if (!supported(entry)) {
+            return unsupported(entry);
+        }
+        Result<Void> size = checkDeclaredSize(entry, limit);
+        if (!size.isOk()) {
+            return Result.fail(size.errorCode(), size.errorMessage());
+        }
+        byte[] pattern = needle.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        if (pattern.length == 0) {
+            return Result.ok(true);
+        }
+        int[] prefix = new int[pattern.length];
+        for (int i = 1, matched = 0; i < pattern.length; i++) {
+            while (matched > 0 && pattern[i] != pattern[matched]) {
+                matched = prefix[matched - 1];
+            }
+            if (pattern[i] == pattern[matched]) {
+                matched++;
+            }
+            prefix[i] = matched;
+        }
+
+        try (InputStream in = zip.getInputStream(entry)) {
+            CRC32 crc = new CRC32();
+            byte[] buffer = new byte[BUFFER_SIZE];
+            long total = 0;
+            int matched = 0;
+            boolean found = false;
+            int read;
+            while (true) {
+                try {
+                    read = in.read(buffer);
+                } catch (IOException e) {
+                    return unreadable(entry, e);
+                }
+                if (read == -1) {
+                    break;
+                }
+                if (read == 0) {
+                    continue;
+                }
+                total += read;
+                if (total > limit) {
+                    return Result.fail("APK_ENTRY_TOO_LARGE",
+                            "Запись " + entry.getName() + " больше " + limit + " байт");
+                }
+                Result<Void> withinBudget = budget == null
+                        ? Result.ok(null) : budget.consume(read, entry);
+                if (!withinBudget.isOk()) {
+                    return Result.fail(withinBudget.errorCode(), withinBudget.errorMessage());
+                }
+                crc.update(buffer, 0, read);
+                for (int i = 0; i < read; i++) {
+                    byte value = buffer[i];
+                    while (matched > 0 && value != pattern[matched]) {
+                        matched = prefix[matched - 1];
+                    }
+                    if (value == pattern[matched]) {
+                        matched++;
+                        if (matched == pattern.length) {
+                            found = true;
+                            matched = prefix[matched - 1];
+                        }
+                    }
+                }
+            }
+            Result<Void> valid = validateEntry(entry, total, crc.getValue());
+            return valid.isOk()
+                    ? Result.ok(found)
+                    : Result.fail(valid.errorCode(), valid.errorMessage());
+        } catch (IOException e) {
+            return unreadable(entry, e);
+        }
+    }
+
+    static Result<Void> copy(ZipFile zip, ZipEntry entry, OutputStream out, long limit) {
+        return copy(zip, entry, out, limit, null);
+    }
+
+    static Result<Void> copy(ZipFile zip, ZipEntry entry, OutputStream out, long limit,
+                             ExpansionBudget budget) {
+        if (!supported(entry)) {
+            return unsupported(entry);
+        }
+        Result<Void> size = checkDeclaredSize(entry, limit);
+        if (!size.isOk()) {
+            return size;
+        }
+        try (InputStream in = zip.getInputStream(entry)) {
+            Result<Long> copied = transfer(in, out, entry, limit, budget);
+            return copied.isOk()
+                    ? Result.ok(null)
+                    : Result.fail(copied.errorCode(), copied.errorMessage());
+        } catch (IOException e) {
+            return unreadable(entry, e);
+        }
+    }
+
+    static Result<FileMetadata> metadata(File file, long limit) {
+        if (file == null || !file.isFile()) {
+            return Result.fail("PAYLOAD_MISSING", "Файл полезной нагрузки отсутствует: " + file);
+        }
+        try (InputStream in = new FileInputStream(file)) {
+            CRC32 crc = new CRC32();
+            byte[] buffer = new byte[BUFFER_SIZE];
+            long total = 0;
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                if (read == 0) {
+                    continue;
+                }
+                total += read;
+                if (total > limit) {
+                    return Result.fail("PAYLOAD_TOO_LARGE",
+                            "Полезная нагрузка больше " + limit + " байт: " + file);
+                }
+                crc.update(buffer, 0, read);
+            }
+            return Result.ok(new FileMetadata(total, crc.getValue()));
+        } catch (IOException e) {
+            return Result.fail("PAYLOAD_UNREADABLE",
+                    "Не удалось прочитать полезную нагрузку " + file + ": " + e.getMessage());
+        }
+    }
+
+    static Result<Void> copyFile(File file, OutputStream out, FileMetadata expected, long limit) {
+        try (InputStream in = new FileInputStream(file)) {
+            CRC32 crc = new CRC32();
+            byte[] buffer = new byte[BUFFER_SIZE];
+            long total = 0;
+            int read;
+            while (true) {
+                try {
+                    read = in.read(buffer);
+                } catch (IOException e) {
+                    return Result.fail("PAYLOAD_UNREADABLE",
+                            "Не удалось прочитать полезную нагрузку " + file + ": " + e.getMessage());
+                }
+                if (read == -1) {
+                    break;
+                }
+                if (read == 0) {
+                    continue;
+                }
+                total += read;
+                if (total > limit) {
+                    return Result.fail("PAYLOAD_TOO_LARGE",
+                            "Полезная нагрузка больше " + limit + " байт: " + file);
+                }
+                crc.update(buffer, 0, read);
+                try {
+                    out.write(buffer, 0, read);
+                } catch (IOException e) {
+                    return Result.fail("REPACK_FAILED",
+                            "Не удалось записать полезную нагрузку " + file + ": " + e.getMessage());
+                }
+            }
+            if (total != expected.size || crc.getValue() != expected.crc) {
+                return Result.fail("PAYLOAD_CHANGED",
+                        "Полезная нагрузка изменилась во время упаковки: " + file);
+            }
+            return Result.ok(null);
+        } catch (IOException e) {
+            return Result.fail("PAYLOAD_UNREADABLE",
+                    "Не удалось прочитать полезную нагрузку " + file + ": " + e.getMessage());
+        }
+    }
+
+    static ZipEntry entryForBytes(String name, int method, byte[] bytes) {
+        ZipEntry entry = new ZipEntry(name);
+        entry.setMethod(method);
+        if (method == ZipEntry.STORED) {
+            CRC32 crc = new CRC32();
+            crc.update(bytes);
+            entry.setSize(bytes.length);
+            entry.setCompressedSize(bytes.length);
+            entry.setCrc(crc.getValue());
+        }
+        return entry;
+    }
+
+    static ZipEntry entryForFile(String name, int method, FileMetadata metadata) {
+        ZipEntry entry = new ZipEntry(name);
+        entry.setMethod(method);
+        if (method == ZipEntry.STORED) {
+            entry.setSize(metadata.size);
+            entry.setCompressedSize(metadata.size);
+            entry.setCrc(metadata.crc);
+        }
+        return entry;
+    }
+
+    /** Copy safe source metadata, but never copy stale size/CRC fields. */
+    static ZipEntry copyMetadata(ZipEntry source) {
+        ZipEntry target = new ZipEntry(source.getName());
+        target.setMethod(source.getMethod());
+        if (source.getTime() != -1) {
+            target.setTime(source.getTime());
+        }
+        if (source.getLastModifiedTime() != null) {
+            target.setLastModifiedTime(source.getLastModifiedTime());
+        }
+        if (source.getLastAccessTime() != null) {
+            target.setLastAccessTime(source.getLastAccessTime());
+        }
+        if (source.getCreationTime() != null) {
+            target.setCreationTime(source.getCreationTime());
+        }
+        if (source.getComment() != null) {
+            target.setComment(source.getComment());
+        }
+        if (source.getExtra() != null) {
+            target.setExtra(Arrays.copyOf(source.getExtra(), source.getExtra().length));
+        }
+        return target;
+    }
+
+    static ZipEntry sourceEntry(ZipEntry source) {
+        ZipEntry target = copyMetadata(source);
+        if (source.getMethod() == ZipEntry.STORED) {
+            target.setSize(source.getSize());
+            target.setCompressedSize(source.getCompressedSize());
+            target.setCrc(source.getCrc());
+        }
+        return target;
+    }
+
+    static boolean supported(ZipEntry entry) {
+        return entry.getMethod() == ZipEntry.STORED || entry.getMethod() == ZipEntry.DEFLATED;
+    }
+
+    private static Result<Void> checkDeclaredSize(ZipEntry entry, long limit) {
+        if (entry.getSize() > limit) {
+            return Result.fail("APK_ENTRY_TOO_LARGE",
+                    "Запись " + entry.getName() + " больше " + limit + " байт");
+        }
+        return Result.ok(null);
+    }
+
+    private static Result<Long> transfer(InputStream in, OutputStream out,
+                                         ZipEntry entry, long limit, ExpansionBudget budget) {
+        CRC32 crc = new CRC32();
+        byte[] buffer = new byte[BUFFER_SIZE];
+        long total = 0;
+        int read;
+        while (true) {
+            try {
+                read = in.read(buffer);
+            } catch (IOException e) {
+                Result<Void> error = unreadable(entry, e);
+                return Result.fail(error.errorCode(), error.errorMessage());
+            }
+            if (read == -1) {
+                break;
+            }
+            if (read == 0) {
+                continue;
+            }
+            total += read;
+            if (total > limit) {
+                return Result.fail("APK_ENTRY_TOO_LARGE",
+                        "Запись " + entry.getName() + " больше " + limit + " байт");
+            }
+            Result<Void> withinBudget = budget == null
+                    ? Result.ok(null) : budget.consume(read, entry);
+            if (!withinBudget.isOk()) {
+                return Result.fail(withinBudget.errorCode(), withinBudget.errorMessage());
+            }
+            crc.update(buffer, 0, read);
+            try {
+                out.write(buffer, 0, read);
+            } catch (IOException e) {
+                return Result.fail("REPACK_FAILED",
+                        "Не удалось записать запись " + entry.getName() + ": " + e.getMessage());
+            }
+        }
+        Result<Void> valid = validateEntry(entry, total, crc.getValue());
+        return valid.isOk()
+                ? Result.ok(total)
+                : Result.fail(valid.errorCode(), valid.errorMessage());
+    }
+
+    private static Result<Void> validateEntry(ZipEntry entry, long total, long crc) {
+        if (entry.getSize() >= 0 && entry.getSize() != total) {
+            return Result.fail("APK_ENTRY_UNREADABLE",
+                    details(entry) + ": объявлен размер " + entry.getSize()
+                            + ", фактически прочитано " + total);
+        }
+        if (entry.getCrc() >= 0 && entry.getCrc() != crc) {
+            return Result.fail("APK_ENTRY_UNREADABLE",
+                    details(entry) + ": CRC не совпадает (ожидался 0x"
+                            + Long.toHexString(entry.getCrc()) + ", получен 0x"
+                            + Long.toHexString(crc) + ')');
+        }
+        return Result.ok(null);
+    }
+
+    private static int initialCapacity(ZipEntry entry) {
+        long size = entry.getSize();
+        return size > 0 && size <= 1024 * 1024 ? (int) size : 0;
+    }
+
+    private static <T> Result<T> unsupported(ZipEntry entry) {
+        return Result.fail("APK_UNSUPPORTED_COMPRESSION",
+                details(entry) + ": неподдерживаемый метод сжатия " + entry.getMethod());
+    }
+
+    private static <T> Result<T> unreadable(ZipEntry entry, IOException error) {
+        return Result.fail("APK_ENTRY_UNREADABLE", details(entry) + ": " + error.getMessage());
+    }
+
+    private static String details(ZipEntry entry) {
+        return "Не удалось прочитать запись '" + entry.getName() + "' (method="
+                + entry.getMethod() + ", declaredSize=" + entry.getSize()
+                + ", compressedSize=" + entry.getCompressedSize() + ')';
+    }
+
+    static final class ExpansionBudget {
+        private final long limit;
+        private long consumed;
+
+        ExpansionBudget(long limit) {
+            this.limit = limit;
+        }
+
+        private Result<Void> consume(long bytes, ZipEntry entry) {
+            if (bytes < 0 || consumed > limit - bytes) {
+                return Result.fail("APK_TOTAL_UNPACKED_TOO_LARGE",
+                        "Распакованный объём APK превышает " + limit
+                                + " байт (на записи " + entry.getName() + ')');
+            }
+            consumed += bytes;
+            return Result.ok(null);
+        }
+    }
+
+    static final class FileMetadata {
+        final long size;
+        final long crc;
+
+        FileMetadata(long size, long crc) {
+            this.size = size;
+            this.crc = crc;
+        }
+    }
+}

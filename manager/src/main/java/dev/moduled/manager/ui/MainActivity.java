@@ -6,11 +6,12 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import androidx.core.widget.TextViewCompat;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
 import dev.moduled.core.BridgeContract;
 import dev.moduled.core.Result;
 import dev.moduled.core.Snapshot;
@@ -33,9 +34,10 @@ public final class MainActivity extends BaseScreenActivity {
 
     private TextView installedValue;
     private TextView enabledValue;
+    private TextView bridgeAuthority;
     private TextView snapshotValue;
     private TextView pendingValue;
-    private TextView bridgeBadge;
+    private Chip bridgeBadge;
 
     @Override
     protected boolean showsUpNavigation() {
@@ -52,15 +54,15 @@ public final class MainActivity extends BaseScreenActivity {
         toolbar.setTitle(R.string.screen_main);
         toolbar.setSubtitle(R.string.main_subtitle);
         LinearLayout column = scrollContent();
-        column.setPadding(dp(20), dp(12), dp(20), dp(24));
+        column.setPadding(dp(20), dp(16), dp(20), dp(24));
 
         column.addView(heroCard());
-        addGap(column, 18);
+        addGap(column, 16);
         column.addView(statusCard());
-        addGap(column, 8);
+        addGap(column, 20);
         column.addView(sectionHeading(getString(R.string.main_your_modules)));
         column.addView(metricsRow());
-        addGap(column, 8);
+        addGap(column, 20);
         column.addView(sectionHeading(getString(R.string.main_explore)));
         column.addView(destinationCard(R.drawable.ic_extension, R.string.main_open_modules,
                 R.string.main_modules_supporting, ModulesActivity.class));
@@ -85,7 +87,7 @@ public final class MainActivity extends BaseScreenActivity {
             ModuleStore modules = new ModuleStore(app().modulesRoot());
             Result<Snapshot> active = snapshots.active();
             Result<List<ModuleRecord>> list = modules.list();
-            long generation = snapshots.currentGeneration();
+            long generation = active.isOk() ? active.value().generation : 0L;
 
             int installed = list.isOk() ? list.value().size() : 0;
             int enabled = 0;
@@ -102,30 +104,45 @@ public final class MainActivity extends BaseScreenActivity {
             }
 
             String snapshotLine;
-            if (generation <= 0 || !active.isOk()) {
-                snapshotLine = getString(R.string.main_snapshot_none);
+            if (!active.isOk()) {
+                snapshotLine = "SNAPSHOT_MISSING".equals(active.errorCode())
+                        ? getString(R.string.main_snapshot_none)
+                        : getString(R.string.state_error) + ": " + active.errorCode();
             } else {
                 long age = System.currentTimeMillis() - active.value().createdWallMs;
                 snapshotLine = age > STALE_AFTER_MS
                         ? getString(R.string.main_snapshot_stale, Formatters.humanAge(age))
                         : getString(R.string.main_snapshot_age,
-                        (int) generation, Formatters.humanAge(age));
+                        active.value().generation, Formatters.humanAge(age));
             }
-            String pendingLine = getString(pending
-                    ? R.string.main_pending_restart : R.string.main_no_pending);
             boolean stateAvailable = list.isOk();
-            boolean bridgeAvailable = stateAvailable && app().startupError() == null;
+            boolean pendingAvailable = stateAvailable && generation > 0;
+            String pendingLine = !pendingAvailable
+                    ? getString(R.string.main_state_unavailable)
+                    : getString(pending ? R.string.main_pending_restart : R.string.main_no_pending);
+            boolean startupFailed = app().startupError() != null;
+            boolean bridgeRegistered = getPackageManager()
+                    .resolveContentProvider(BridgeContract.AUTHORITY, 0) != null;
+            boolean bridgeAvailable = stateAvailable && !startupFailed && bridgeRegistered;
             final int installedCount = installed;
             final int enabledCount = enabled;
 
             AppExecutors.get().main(() -> {
                 snapshotValue.setText(snapshotLine);
-                pendingValue.setText(stateAvailable ? pendingLine
-                        : getString(R.string.main_state_unavailable));
-                installedValue.setText(Integer.toString(installedCount));
-                enabledValue.setText(Integer.toString(enabledCount));
-                bridgeBadge.setText(bridgeAvailable
-                        ? R.string.main_bridge_badge : R.string.main_bridge_unknown);
+                pendingValue.setText(pendingLine);
+                pendingValue.setVisibility(View.VISIBLE);
+                setMetricValue(installedValue, stateAvailable
+                        ? Integer.toString(installedCount)
+                        : getString(R.string.main_state_unavailable), stateAvailable);
+                setMetricValue(enabledValue, stateAvailable
+                        ? Integer.toString(enabledCount)
+                        : getString(R.string.main_state_unavailable), stateAvailable);
+                bridgeAuthority.setText(!stateAvailable
+                        ? getString(R.string.main_state_unavailable)
+                        : bridgeAvailable
+                        ? getString(R.string.main_bridge_ready, BridgeContract.AUTHORITY)
+                        : getString(R.string.main_bridge_unknown));
+                setBridgeState(stateAvailable, bridgeAvailable);
             });
         });
     }
@@ -134,7 +151,7 @@ public final class MainActivity extends BaseScreenActivity {
         MaterialCardView card = card(themeColor(
                 com.google.android.material.R.attr.colorPrimaryContainer), 28);
         LinearLayout content = vertical();
-        content.setPadding(dp(22), dp(20), dp(22), dp(20));
+        content.setPadding(dp(24), dp(22), dp(24), dp(22));
 
         TextView eyebrow = new TextView(this);
         eyebrow.setText(R.string.main_hero_eyebrow);
@@ -162,6 +179,7 @@ public final class MainActivity extends BaseScreenActivity {
         MaterialButton patch = button(getString(R.string.main_open_patcher),
                 v -> startActivity(new Intent(this, PatcherActivity.class)));
         patch.setIconResource(R.drawable.ic_build);
+        patch.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         patch.setBackgroundTintList(ColorStateList.valueOf(themeColor(
                 com.google.android.material.R.attr.colorPrimary)));
         patch.setTextColor(themeColor(com.google.android.material.R.attr.colorOnPrimary));
@@ -179,52 +197,40 @@ public final class MainActivity extends BaseScreenActivity {
     }
 
     private MaterialCardView statusCard() {
-        MaterialCardView card = card(themeColor(
-                com.google.android.material.R.attr.colorSurfaceVariant), 22);
+        MaterialCardView card = outlinedCard(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerHigh), 24);
         LinearLayout content = vertical();
-        content.setPadding(dp(18), dp(16), dp(18), dp(16));
+        content.setPadding(dp(20), dp(18), dp(20), dp(18));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView dot = new TextView(this);
-        dot.setText("●");
-        dot.setTextColor(themeColor(com.google.android.material.R.attr.colorPrimary));
-        dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        dot.setTextSize(18);
-        dot.setGravity(Gravity.CENTER);
-        header.addView(dot, new LinearLayout.LayoutParams(dp(28), dp(32)));
 
         TextView title = new TextView(this);
         title.setText(R.string.main_bridge_title);
         title.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        titleParams.leftMargin = dp(8);
         header.addView(title, titleParams);
-        TextView ready = new TextView(this);
-        ready.setText(R.string.main_bridge_badge);
-        ready.setTextAppearance(R.style.TextAppearance_Moduled_StatusLabel);
-        ready.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSecondaryContainer));
-        ready.setBackgroundResource(R.drawable.bg_status_badge);
-        ready.setBackgroundTintList(ColorStateList.valueOf(
-                themeColor(com.google.android.material.R.attr.colorSecondaryContainer)));
-        bridgeBadge = ready;
-        ready.setPadding(dp(10), dp(5), dp(10), dp(5));
-        header.addView(ready);
         content.addView(header);
 
-        TextView authority = new TextView(this);
-        authority.setText(getString(R.string.main_bridge_ready, BridgeContract.AUTHORITY));
-        authority.setTextAppearance(R.style.TextAppearance_Moduled_Body);
-        authority.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
+        bridgeBadge = statusChip();
+        LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeParams.topMargin = dp(8);
+        content.addView(bridgeBadge, badgeParams);
+
+        bridgeAuthority = new TextView(this);
+        bridgeAuthority.setText(R.string.main_state_unavailable);
+        bridgeAuthority.setTextAppearance(R.style.TextAppearance_Moduled_Body);
+        bridgeAuthority.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
         LinearLayout.LayoutParams authorityParams = wrapParams();
         authorityParams.topMargin = dp(4);
-        content.addView(authority, authorityParams);
+        content.addView(bridgeAuthority, authorityParams);
 
-        snapshotValue = secondaryLine(getString(R.string.main_snapshot_none));
+        snapshotValue = secondaryLine(getString(R.string.main_state_unavailable));
         content.addView(snapshotValue);
-        pendingValue = secondaryLine(getString(R.string.main_no_pending));
+        pendingValue = secondaryLine(getString(R.string.main_state_unavailable));
         content.addView(pendingValue);
         if (app().startupError() != null) {
             TextView error = secondaryLine(getString(R.string.state_error)
@@ -239,23 +245,23 @@ public final class MainActivity extends BaseScreenActivity {
     private LinearLayout metricsRow() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(metricCard(R.string.main_metric_installed, "0", true),
+        row.setBaselineAligned(false);
+        row.addView(metricCard(R.string.main_metric_installed, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         ViewGroup.LayoutParams spacer = new LinearLayout.LayoutParams(dp(12), dp(1));
         row.addView(new View(this), spacer);
-        row.addView(metricCard(R.string.main_metric_enabled, "0", false),
+        row.addView(metricCard(R.string.main_metric_enabled, false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         return row;
     }
 
-    private MaterialCardView metricCard(int label, String initialValue, boolean installed) {
-        MaterialCardView card = card(themeColor(com.google.android.material.R.attr.colorSurface), 20);
+    private MaterialCardView metricCard(int label, boolean installed) {
+        MaterialCardView card = card(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerLow), 20);
         LinearLayout content = vertical();
-        content.setPadding(dp(18), dp(14), dp(18), dp(14));
+        content.setPadding(dp(18), dp(16), dp(18), dp(16));
         TextView value = new TextView(this);
-        value.setText(initialValue);
-        value.setTextAppearance(R.style.TextAppearance_Moduled_MetricValue);
-        value.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
+        setMetricValue(value, getString(R.string.main_state_unavailable), false);
         content.addView(value);
         TextView caption = new TextView(this);
         caption.setText(label);
@@ -274,25 +280,27 @@ public final class MainActivity extends BaseScreenActivity {
     }
 
     private MaterialCardView destinationCard(int iconRes, int titleRes, int summaryRes,
-                                             Class<?> destination) {
-        MaterialCardView card = card(themeColor(
-                com.google.android.material.R.attr.colorSurfaceVariant), 20);
+                                              Class<?> destination) {
+        MaterialCardView card = outlinedCard(themeColor(
+                com.google.android.material.R.attr.colorSurface), 20);
         card.setClickable(true);
         card.setFocusable(true);
         card.setOnClickListener(v -> openTopLevel(destination));
 
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
-        TextView icon = new TextView(this);
-        icon.setBackgroundResource(R.drawable.bg_main_icon);
-        icon.setBackgroundTintList(ColorStateList.valueOf(themeColor(
-                com.google.android.material.R.attr.colorSecondaryContainer)));
-        icon.setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0);
-        TextViewCompat.setCompoundDrawableTintList(icon, ColorStateList.valueOf(themeColor(
+        row.setPadding(dp(16), dp(14), dp(16), dp(14));
+        MaterialCardView iconContainer = card(themeColor(
+                com.google.android.material.R.attr.colorSecondaryContainer), 16);
+        iconContainer.setStrokeWidth(0);
+        iconContainer.setContentPadding(dp(12), dp(12), dp(12), dp(12));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setImageTintList(ColorStateList.valueOf(themeColor(
                 com.google.android.material.R.attr.colorOnSecondaryContainer)));
-        icon.setGravity(Gravity.CENTER);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        iconContainer.addView(icon, new ViewGroup.LayoutParams(dp(24), dp(24)));
+        row.addView(iconContainer, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         LinearLayout labels = vertical();
         TextView title = new TextView(this);
@@ -308,14 +316,6 @@ public final class MainActivity extends BaseScreenActivity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         labelsParams.leftMargin = dp(14);
         row.addView(labels, labelsParams);
-
-        TextView arrow = new TextView(this);
-        arrow.setText("›");
-        arrow.setTextSize(28);
-        arrow.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        arrow.setGravity(Gravity.CENTER);
-        row.addView(arrow, new LinearLayout.LayoutParams(dp(32), dp(48)));
         card.addView(row);
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -335,6 +335,51 @@ public final class MainActivity extends BaseScreenActivity {
         return card;
     }
 
+    private MaterialCardView outlinedCard(int background, int radiusDp) {
+        MaterialCardView card = card(background, radiusDp);
+        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
+        card.setStrokeWidth(dp(1));
+        return card;
+    }
+
+    private Chip statusChip() {
+        Chip chip = new Chip(this);
+        chip.setText(R.string.main_state_unavailable);
+        chip.setTextAppearance(R.style.TextAppearance_Moduled_StatusLabel);
+        chip.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
+        chip.setChipBackgroundColor(ColorStateList.valueOf(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerHighest)));
+        chip.setChipStrokeWidth(0);
+        chip.setCheckable(false);
+        chip.setClickable(false);
+        chip.setFocusable(false);
+        chip.setMinHeight(dp(32));
+        chip.setPadding(dp(4), 0, dp(4), 0);
+        return chip;
+    }
+
+    private void setBridgeState(boolean stateAvailable, boolean available) {
+        bridgeBadge.setText(!stateAvailable
+                ? R.string.main_state_unavailable
+                : available ? R.string.main_bridge_badge : R.string.main_bridge_unknown);
+        bridgeBadge.setTextColor(themeColor(available
+                ? com.google.android.material.R.attr.colorOnSecondaryContainer
+                : com.google.android.material.R.attr.colorOnSurfaceVariant));
+        bridgeBadge.setChipBackgroundColor(ColorStateList.valueOf(themeColor(available
+                ? com.google.android.material.R.attr.colorSecondaryContainer
+                : com.google.android.material.R.attr.colorSurfaceContainerHighest)));
+    }
+
+    private void setMetricValue(TextView value, String text, boolean available) {
+        value.setText(text);
+        value.setTextAppearance(available
+                ? R.style.TextAppearance_Moduled_MetricValue
+                : R.style.TextAppearance_Moduled_Body);
+        value.setTextColor(themeColor(available
+                ? com.google.android.material.R.attr.colorOnSurface
+                : com.google.android.material.R.attr.colorOnSurfaceVariant));
+    }
+
     private LinearLayout vertical() {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -344,8 +389,8 @@ public final class MainActivity extends BaseScreenActivity {
     private TextView sectionHeading(String label) {
         TextView heading = title(label);
         heading.setTextAppearance(R.style.TextAppearance_Moduled_SectionHeading);
+        heading.setPadding(0, 0, 0, dp(8));
         LinearLayout.LayoutParams params = wrapParams();
-        params.bottomMargin = dp(8);
         heading.setLayoutParams(params);
         return heading;
     }

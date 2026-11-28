@@ -1,36 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!--
-      Material3 semantic roles are deliberately wired to the palette exported
-      by standalone-ui. The palette has matching values-night resources, so
-      these references remain shared while still changing with night mode.
-    -->
     <style name="Theme.Moduled" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/moduled_primary</item>
         <item name="colorOnPrimary">@color/moduled_on_primary</item>
         <item name="colorPrimaryContainer">@color/moduled_primary_container</item>
         <item name="colorOnPrimaryContainer">@color/moduled_on_primary_container</item>
-        <item name="colorPrimaryInverse">@color/moduled_primary_container</item>
-        <item name="colorPrimaryFixed">@color/moduled_primary_container</item>
-        <item name="colorPrimaryFixedDim">@color/moduled_primary</item>
-        <item name="colorOnPrimaryFixed">@color/moduled_on_primary_container</item>
-        <item name="colorOnPrimaryFixedVariant">@color/moduled_primary</item>
+        <item name="colorPrimaryInverse">@color/moduled_inverse_primary</item>
+        <item name="colorPrimaryFixed">@color/moduled_primary_fixed</item>
+        <item name="colorPrimaryFixedDim">@color/moduled_primary_fixed_dim</item>
+        <item name="colorOnPrimaryFixed">@color/moduled_on_primary_fixed</item>
+        <item name="colorOnPrimaryFixedVariant">@color/moduled_on_primary_fixed_variant</item>
         <item name="colorSecondary">@color/moduled_secondary</item>
         <item name="colorOnSecondary">@color/moduled_on_secondary</item>
         <item name="colorSecondaryContainer">@color/moduled_secondary_container</item>
         <item name="colorOnSecondaryContainer">@color/moduled_on_secondary_container</item>
-        <item name="colorSecondaryFixed">@color/moduled_secondary_container</item>
-        <item name="colorSecondaryFixedDim">@color/moduled_secondary</item>
-        <item name="colorOnSecondaryFixed">@color/moduled_on_secondary_container</item>
-        <item name="colorOnSecondaryFixedVariant">@color/moduled_secondary</item>
+        <item name="colorSecondaryFixed">@color/moduled_secondary_fixed</item>
+        <item name="colorSecondaryFixedDim">@color/moduled_secondary_fixed_dim</item>
+        <item name="colorOnSecondaryFixed">@color/moduled_on_secondary_fixed</item>
+        <item name="colorOnSecondaryFixedVariant">@color/moduled_on_secondary_fixed_variant</item>
         <item name="colorTertiary">@color/moduled_tertiary</item>
         <item name="colorOnTertiary">@color/moduled_on_tertiary</item>
         <item name="colorTertiaryContainer">@color/moduled_tertiary_container</item>
         <item name="colorOnTertiaryContainer">@color/moduled_on_tertiary_container</item>
-        <item name="colorTertiaryFixed">@color/moduled_tertiary_container</item>
-        <item name="colorTertiaryFixedDim">@color/moduled_tertiary</item>
-        <item name="colorOnTertiaryFixed">@color/moduled_on_tertiary_container</item>
-        <item name="colorOnTertiaryFixedVariant">@color/moduled_tertiary</item>
+        <item name="colorTertiaryFixed">@color/moduled_tertiary_fixed</item>
+        <item name="colorTertiaryFixedDim">@color/moduled_tertiary_fixed_dim</item>
+        <item name="colorOnTertiaryFixed">@color/moduled_on_tertiary_fixed</item>
+        <item name="colorOnTertiaryFixedVariant">@color/moduled_on_tertiary_fixed_variant</item>
         <item name="colorError">@color/moduled_error</item>
         <item name="colorOnError">@color/moduled_on_error</item>
         <item name="colorErrorContainer">@color/moduled_error_container</item>
@@ -40,29 +35,89 @@
         <item name="colorOnBackground">@color/moduled_on_background</item>
         <item name="colorSurface">@color/moduled_surface</item>
         <item name="colorOnSurface">@color/moduled_on_surface</item>
-        <item name="colorOnSurfaceInverse">@color/moduled_surface</item>
+        <item name="colorOnSurfaceInverse">@color/moduled_inverse_on_surface</item>
         <item name="colorSurfaceVariant">@color/moduled_surface_variant</item>
         <item name="colorOnSurfaceVariant">@color/moduled_on_surface_variant</item>
-        <item name="colorSurfaceBright">@color/moduled_surface</item>
-        <item name="colorSurfaceDim">@color/moduled_surface_variant</item>
-        <item name="colorSurfaceContainer">@color/moduled_surface</item>
-        <item name="colorSurfaceContainerHigh">@color/moduled_surface_variant</item>
-        <item name="colorSurfaceContainerHighest">@color/moduled_surface_variant</item>
-        <item name="colorSurfaceContainerLow">@color/moduled_surface</item>
-        <item name="colorSurfaceContainerLowest">@color/moduled_background</item>
-        <item name="colorSurfaceInverse">@color/moduled_on_surface</item>
+        <item name="colorSurfaceBright">@color/moduled_surface_bright</item>
+        <item name="colorSurfaceDim">@color/moduled_surface_dim</item>
+        <item name="colorSurfaceContainer">@color/moduled_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/moduled_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/moduled_surface_container_highest</item>
+        <item name="colorSurfaceContainerLow">@color/moduled_surface_container_low</item>
+        <item name="colorSurfaceContainerLowest">@color/moduled_surface_container_lowest</item>
+        <item name="colorSurfaceInverse">@color/moduled_inverse_surface</item>
         <item name="colorOutline">@color/moduled_outline</item>
-        <item name="colorOutlineVariant">@color/moduled_surface_variant</item>
+        <item name="colorOutlineVariant">@color/moduled_outline_variant</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Moduled.Dialog</item>
+        <item name="materialCardViewStyle">@style/Widget.Moduled.Card.Outlined</item>
+        <item name="materialButtonStyle">@style/Widget.Moduled.Button</item>
+        <item name="materialSwitchStyle">@style/Widget.Moduled.Switch</item>
+        <item name="radioButtonStyle">@style/Widget.Moduled.RadioButton</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
     </style>
 
-    <style name="Widget.Moduled.SectionTitle" parent="TextAppearance.Material3.TitleMedium">
+    <style name="ThemeOverlay.Moduled.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/Widget.Moduled.AlertDialog</item>
+    </style>
+
+    <style name="Widget.Moduled.AlertDialog" parent="MaterialAlertDialog.Material3">
+        <item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
+    </style>
+
+    <style name="Widget.Moduled.Toolbar" parent="Widget.Material3.Toolbar.OnSurface">
+        <item name="titleTextAppearance">@style/TextAppearance.Moduled.ToolbarTitle</item>
+        <item name="subtitleTextAppearance">@style/TextAppearance.Moduled.ToolbarSubtitle</item>
+        <item name="navigationIconTint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:minHeight">?attr/actionBarSize</item>
+        <item name="android:background">?attr/colorSurface</item>
+        <item name="elevation">0dp</item>
+    </style>
+
+    <style name="TextAppearance.Moduled.ToolbarTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="TextAppearance.Moduled.ToolbarSubtitle" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+    <style name="Widget.Moduled.Card.Outlined" parent="Widget.Material3.CardView.Outlined">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.Moduled.Card.Filled" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerHigh</item>
+        <item name="strokeWidth">0dp</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.Moduled.Card.Elevated" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+
+    <style name="Widget.Moduled.Button" parent="Widget.Material3.Button.TonalButton">
+        <item name="android:minHeight">52dp</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+
+    <style name="Widget.Moduled.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="android:minHeight">48dp</item>
+    </style>
+
+    <style name="Widget.Moduled.RadioButton" parent="Widget.Material3.CompoundButton.RadioButton">
+        <item name="android:minHeight">48dp</item>
+    </style>
+
+    <style name="Widget.Moduled.SectionTitle" parent="TextAppearance.Material3.TitleSmall">
         <item name="android:textStyle">bold</item>
-        <item name="android:paddingTop">16dp</item>
-        <item name="android:paddingBottom">8dp</item>
     </style>
 
     <style name="Widget.Moduled.Body" parent="TextAppearance.Material3.BodyMedium" />
@@ -75,13 +130,13 @@
     </style>
 
     <style name="TextAppearance.Moduled.HeroEyebrow" parent="TextAppearance.Material3.LabelMedium">
-        <item name="android:textColor">@color/moduled_primary</item>
+        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textAllCaps">true</item>
         <item name="android:letterSpacing">0.08</item>
     </style>
 
-    <style name="TextAppearance.Moduled.HeroTitle" parent="TextAppearance.Material3.HeadlineMedium">
+    <style name="TextAppearance.Moduled.HeroTitle" parent="TextAppearance.Material3.HeadlineSmall">
         <item name="android:textStyle">bold</item>
     </style>
 
@@ -93,12 +148,12 @@
         <item name="android:textStyle">bold</item>
     </style>
 
-    <style name="TextAppearance.Moduled.MetricValue" parent="TextAppearance.Material3.HeadlineMedium">
+    <style name="TextAppearance.Moduled.MetricValue" parent="TextAppearance.Material3.HeadlineSmall">
         <item name="android:textStyle">bold</item>
     </style>
 
     <style name="TextAppearance.Moduled.SectionHeading" parent="TextAppearance.Material3.TitleMedium">
-        <item name="android:textColor">@color/moduled_on_surface</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textStyle">bold</item>
     </style>
 </resources>

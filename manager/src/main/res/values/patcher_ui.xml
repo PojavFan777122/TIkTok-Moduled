@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="patcher_signing_ready_default">Автоматический ключ готов</string>
+    <string name="patcher_signing_ready_external">Пользовательский ключ готов</string>
+    <string name="patcher_signing_unavailable">Ключ подписи недоступен</string>
+    <string name="patcher_signing_status_content_description">Состояние ключа подписи. Чувствительные данные скрыты.</string>
+    <string name="patcher_running_content_description">Патч выполняется. Подробности не отображаются во время выполнения.</string>
+
+    <string name="patcher_report_analysis_title">Подробности анализа APK</string>
+    <string name="patcher_report_plan_title">Подробности плана патча</string>
+    <string name="patcher_error_details_title">Технические сведения об ошибке</string>
+    <string name="patcher_report_header_collapsed">▸ %1$s</string>
+    <string name="patcher_report_header_expanded">▾ %1$s</string>
+    <string name="patcher_report_expand_description">Развернуть раздел «%1$s». Подробности скрыты.</string>
+    <string name="patcher_report_collapse_description">Свернуть раздел «%1$s».</string>
+    <string name="patcher_report_content_description">Подробный технический отчёт, доступный после раскрытия</string>
+    <string name="patcher_report_copy_description">Скопировать подробный отчёт раздела «%1$s»</string>
+
+    <string name="patcher_keystore_key_title">Выберите ключ подписи</string>
+    <string name="patcher_keystore_key_option">Ключ %1$d</string>
+</resources>

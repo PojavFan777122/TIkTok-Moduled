@@ -416,4 +416,19 @@ public class PatcherEngineTest {
         assertEquals(null, patched.value().output);
         assertTrue(patched.value().toReportText().contains("БЛОКЕР"));
     }
+
+    @Test
+    public void patchRefusesSourceChangedAfterPlanning() throws Exception {
+        Result<PatchPlan> planned = planDefault();
+        assertTrue(planned.errorMessage(), planned.isOk());
+        byte[] changed = Files.readAllBytes(inputApk.toPath());
+        changed[changed.length - 1] ^= 0x01;
+        Files.write(inputApk.toPath(), changed);
+
+        Result<PatchOutcome> patched = engine.patch(planned.value(), inputApk, keyDir,
+                SigningKeys.DEFAULT_ALIAS, "changed.apk", outDir);
+        assertFalse(patched.isOk());
+        assertEquals("APK_CHANGED", patched.errorCode());
+        assertFalse(new File(outDir, "changed.apk").exists());
+    }
 }

@@ -9,18 +9,19 @@ import dev.moduled.patcher.xml.XmlElement;
 import dev.moduled.patcher.xml.XmlValue;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
  * Предварительный анализ входного APK (ТЗ §7.2 PAT-01, PAT-11).
  *
- * <p>Анализ читает только нужные записи: manifest целиком, остальные — по именам
- * и размерам. Исходный файл не изменяется (§7.1).</p>
+ * <p>Manifest читается целиком, остальные записи проверяются потоково.
+ * Исходный файл не изменяется (§7.1).</p>
  */
 public final class ApkAnalyzer {
 
@@ -47,13 +48,38 @@ public final class ApkAnalyzer {
         }
         ApkAnalysis.Builder builder = ApkAnalysis.builder(apk).sizeBytes(size);
         try (java.io.FileInputStream input = new java.io.FileInputStream(apk)) {
-            builder.sha256(Hashing.sha256Hex(input, Long.MAX_VALUE));
+            builder.sha256(Hashing.sha256Hex(input, Limits.MAX_APK_FILE_BYTES));
         } catch (IOException e) {
             return Result.fail("APK_UNREADABLE", "Не удалось прочитать APK: " + e.getMessage());
         }
 
         List<String> entryNames = new ArrayList<>();
         try (ZipFile zip = new ZipFile(apk)) {
+            if (zip.size() > ZipEntrySupport.MAX_APK_ENTRIES) {
+                return Result.fail("APK_TOO_MANY_ENTRIES", "В APK слишком много записей: " + zip.size());
+            }
+            Set<String> seen = new HashSet<>();
+            long nameChars = 0;
+            long declaredTotal = 0;
+            Enumeration<? extends ZipEntry> headers = zip.entries();
+            while (headers.hasMoreElements()) {
+                ZipEntry entry = headers.nextElement();
+                nameChars += entry.getName().length();
+                if (nameChars > ZipEntrySupport.MAX_ENTRY_NAME_CHARS) {
+                    return Result.fail("APK_ENTRY_NAMES_TOO_LARGE", "Имена записей APK слишком велики");
+                }
+                if (!seen.add(entry.getName())) {
+                    return Result.fail("APK_DUPLICATE_ENTRY", "Повторяющаяся запись: " + entry.getName());
+                }
+                long entrySize = entry.getSize();
+                if (entrySize < 0 || entrySize > ZipEntrySupport.MAX_APK_UNPACKED_BYTES - declaredTotal) {
+                    return Result.fail("APK_TOTAL_UNPACKED_TOO_LARGE",
+                            "Распакованный объём APK слишком велик (запись " + entry.getName() + ')');
+                }
+                declaredTotal += entrySize;
+            }
+            ZipEntrySupport.ExpansionBudget budget = new ZipEntrySupport.ExpansionBudget(
+                    ZipEntrySupport.MAX_APK_UNPACKED_BYTES);
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
@@ -62,9 +88,15 @@ public final class ApkAnalyzer {
                 if (entry.isDirectory()) {
                     continue;
                 }
+                if (!ZipEntrySupport.supported(entry)) {
+                    Result<Void> unsupported = ZipEntrySupport.verify(zip, entry,
+                            Limits.MAX_APK_FILE_BYTES);
+                    return Result.fail(unsupported.errorCode(), unsupported.errorMessage());
+                }
                 classifyEntry(name, entry.getSize(), builder);
                 if ("AndroidManifest.xml".equals(name)) {
-                    Result<byte[]> manifestBytes = readEntry(zip, entry, MAX_MANIFEST_BYTES);
+                    Result<byte[]> manifestBytes = ZipEntrySupport.read(zip, entry,
+                            MAX_MANIFEST_BYTES, budget);
                     if (!manifestBytes.isOk()) {
                         return Result.fail(manifestBytes.errorCode(), manifestBytes.errorMessage());
                     }
@@ -77,6 +109,15 @@ public final class ApkAnalyzer {
                     Result<Void> parsed = readManifest(manifest.value(), builder);
                     if (!parsed.isOk()) {
                         return Result.fail(parsed.errorCode(), parsed.errorMessage());
+                    }
+                } else {
+                    // ZipFile only detects a truncated DEFLATE stream when its bytes
+                    // are consumed. Validate every source entry before showing a
+                    // patch plan; never silently copy a damaged native library.
+                    Result<Void> verified = ZipEntrySupport.verify(zip, entry,
+                            Limits.MAX_APK_FILE_BYTES, budget);
+                    if (!verified.isOk()) {
+                        return Result.fail(verified.errorCode(), verified.errorMessage());
                     }
                 }
             }
@@ -206,41 +247,32 @@ public final class ApkAnalyzer {
         return Result.ok(null);
     }
 
-    private static Result<byte[]> readEntry(ZipFile zip, ZipEntry entry, long limit) {
-        try (InputStream in = zip.getInputStream(entry)) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            long total = 0;
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                total += read;
-                if (total > limit) {
-                    return Result.fail("APK_ENTRY_TOO_LARGE",
-                            "Запись " + entry.getName() + " больше " + limit + " байт");
-                }
-                out.write(buffer, 0, read);
-            }
-            return Result.ok(out.toByteArray());
-        } catch (IOException e) {
-            return Result.fail("APK_ENTRY_UNREADABLE",
-                    "Не удалось прочитать " + entry.getName() + ": " + e.getMessage());
-        }
-    }
-
     /**
      * Проверяет, содержит ли DEX маркер runtime (PAT-11). Анализ идёт по байтам
      * записи: строковый пул DEX хранит имена типов в UTF-8.
      */
     public static boolean dexContainsRuntimeMarker(File apk) {
+        if (apk == null || !apk.isFile() || apk.length() > Limits.MAX_APK_FILE_BYTES) {
+            return false;
+        }
         try (ZipFile zip = new ZipFile(apk)) {
+            if (zip.size() > ZipEntrySupport.MAX_APK_ENTRIES) {
+                return false;
+            }
+            ZipEntrySupport.ExpansionBudget budget = new ZipEntrySupport.ExpansionBudget(
+                    ZipEntrySupport.MAX_APK_UNPACKED_BYTES);
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 if (!entry.getName().endsWith(".dex") || entry.getSize() > Limits.MAX_DEX_BYTES * 4) {
                     continue;
                 }
-                Result<byte[]> data = readEntry(zip, entry, Limits.MAX_DEX_BYTES * 4);
-                if (data.isOk() && containsAscii(data.value(), MARKER_RUNTIME_CLASS)) {
+                Result<Boolean> contains = ZipEntrySupport.containsAscii(zip, entry,
+                        MARKER_RUNTIME_CLASS, Limits.MAX_DEX_BYTES * 4, budget);
+                if (!contains.isOk()) {
+                    return false;
+                }
+                if (contains.isOk() && contains.value()) {
                     return true;
                 }
             }
@@ -250,17 +282,4 @@ public final class ApkAnalyzer {
         return false;
     }
 
-    private static boolean containsAscii(byte[] haystack, String needle) {
-        byte[] pattern = needle.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-        outer:
-        for (int i = 0; i <= haystack.length - pattern.length; i++) {
-            for (int j = 0; j < pattern.length; j++) {
-                if (haystack[i + j] != pattern[j]) {
-                    continue outer;
-                }
-            }
-            return true;
-        }
-        return false;
-    }
 }

@@ -3,6 +3,7 @@ package dev.moduled.ui;
 import android.app.Application;
 import androidx.appcompat.app.AppCompatDelegate;
 import com.google.android.material.color.DynamicColors;
+import com.google.android.material.color.DynamicColorsOptions;
 
 /**
  * Применение темы ко всем самостоятельным приложениям платформы (ТЗ §21.1).
@@ -11,11 +12,15 @@ import com.google.android.material.color.DynamicColors;
  */
 public final class ThemeApplier {
 
+    private static volatile boolean dynamicColorsEnabled;
+    private static Application dynamicColorsApplication;
+
     private ThemeApplier() {
     }
 
     public static void apply(Application application, ThemeMode mode) {
         ThemeMode effective = mode != null ? mode : ThemeMode.SYSTEM;
+        dynamicColorsEnabled = effective.allowsDynamicColors();
         switch (effective) {
             case LIGHT:
                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
@@ -29,9 +34,18 @@ public final class ThemeApplier {
                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
                 break;
         }
-        if (effective.allowsDynamicColors()) {
-            // На Android 11 и ниже вызов ничего не делает: базовая палитра остаётся корректной.
-            DynamicColors.applyToActivitiesIfAvailable(application);
+        registerDynamicColorsIfNeeded(application);
+    }
+
+    private static synchronized void registerDynamicColorsIfNeeded(Application application) {
+        if (dynamicColorsApplication != application) {
+            // The precondition tracks the current selection, so callbacks registered earlier
+            // cannot reapply a dynamic overlay after switching to a non-dynamic mode.
+            DynamicColors.applyToActivitiesIfAvailable(application,
+                    new DynamicColorsOptions.Builder()
+                            .setPrecondition((activity, theme) -> dynamicColorsEnabled)
+                            .build());
+            dynamicColorsApplication = application;
         }
     }
 }

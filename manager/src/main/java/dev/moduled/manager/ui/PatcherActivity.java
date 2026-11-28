@@ -1,17 +1,20 @@
 package dev.moduled.manager.ui;
 
 import android.content.Intent;
-import android.database.Cursor;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
-import android.provider.OpenableColumns;
 import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
 import dev.moduled.core.Hashing;
@@ -59,7 +62,13 @@ public final class PatcherActivity extends BaseScreenActivity {
     private CheckBox abiX86_64;
     private MaterialButton planButton;
     private MaterialButton patchButton;
-    private android.widget.TextView signingStatus;
+    private TextView signingStatus;
+    private TextView runningStatus;
+
+    private ReportSection analysisReport;
+    private ReportSection planReport;
+    private ReportSection outcomeReport;
+    private ReportSection errorReport;
 
     private File selectedApk;
     private ApkAnalysis analysis;
@@ -68,6 +77,8 @@ public final class PatcherActivity extends BaseScreenActivity {
     private File payloadNativeRoot;
     private SigningKeys.Loaded signingKey;
     private int signingGeneration;
+    private int apkSelectionGeneration;
+    private int planGeneration;
 
     @Override
     protected void onCreateScreen(Bundle savedInstanceState) {
@@ -77,6 +88,8 @@ public final class PatcherActivity extends BaseScreenActivity {
         column.addView(body(getString(R.string.patcher_original_untouched)));
         column.addView(title(getString(R.string.patcher_signing_title)));
         signingStatus = body(getString(R.string.patcher_signing_loading));
+        signingStatus.setContentDescription(
+                getString(R.string.patcher_signing_status_content_description));
         column.addView(signingStatus);
         column.addView(body(getString(R.string.patcher_signature_note)));
         column.addView(button(getString(R.string.patcher_signing_import), v -> pickSigningKeystore()));
@@ -196,28 +209,44 @@ public final class PatcherActivity extends BaseScreenActivity {
         if (uri == null) {
             return;
         }
+        selectedApk = null;
+        analysis = null;
+        plan = null;
+        final int generation = ++apkSelectionGeneration;
+        planGeneration++;
+        clearReportSections();
+        hideRunningStatus();
+        patchButton.setEnabled(false);
+        updatePlanButton();
         AppExecutors.get().background(() -> {
             File work = new File(app().storageRoot(), "patcher-input");
             if (!work.isDirectory() && !work.mkdirs()) {
-                AppExecutors.get().main(() -> Dialogs.showError(this,
-                        getString(R.string.state_error), "Нет рабочего каталога"));
+                AppExecutors.get().main(() -> {
+                    if (generation == apkSelectionGeneration) {
+                        showPatcherError("WORKSPACE", "Нет рабочего каталога");
+                    }
+                });
                 return;
             }
             File copy = new File(work, "input-" + System.currentTimeMillis() + ".apk");
-            String displayName = queryDisplayName(uri);
             try {
                 copyUri(uri, copy);
             } catch (IOException e) {
-                AppExecutors.get().main(() -> Dialogs.showError(this,
-                        getString(R.string.state_error),
-                        "Не удалось прочитать файл: " + e.getMessage()));
+                AppExecutors.get().main(() -> {
+                    if (generation == apkSelectionGeneration) {
+                        showPatcherError("READ_APK",
+                                "Не удалось прочитать файл: " + e.getMessage());
+                    }
+                });
                 return;
             }
             Result<ApkAnalysis> analyzed = ApkAnalyzer.analyze(copy);
             AppExecutors.get().main(() -> {
+                if (generation != apkSelectionGeneration) {
+                    return;
+                }
                 if (!analyzed.isOk()) {
-                    Dialogs.showError(this, getString(R.string.patcher_failed),
-                            analyzed.errorCode() + ": " + analyzed.errorMessage());
+                    showPatcherError(analyzed.errorCode(), analyzed.errorMessage());
                     return;
                 }
                 selectedApk = copy;
@@ -225,24 +254,11 @@ public final class PatcherActivity extends BaseScreenActivity {
                 plan = null;
                 patchButton.setEnabled(false);
                 updatePlanButton();
-                column.addView(title(displayName != null ? displayName : copy.getName()));
-                column.addView(mono(analysis.toReportText()));
+                analysisReport = addReport(
+                        getString(R.string.patcher_report_analysis_title),
+                        analysis.toReportText(), "analysis");
             });
         });
-    }
-
-    private String queryDisplayName(Uri uri) {
-        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (index >= 0) {
-                    return cursor.getString(index);
-                }
-            }
-        } catch (RuntimeException e) {
-            // Имя не критично: покажем имя копии.
-        }
-        return null;
     }
 
     private void copyUri(Uri uri, File target) throws IOException {
@@ -300,23 +316,32 @@ public final class PatcherActivity extends BaseScreenActivity {
                     "Выберите хотя бы один ABI");
             return;
         }
+        removeReport(planReport);
+        planReport = null;
+        removeReport(errorReport);
+        errorReport = null;
+        patchButton.setEnabled(false);
+        planButton.setEnabled(false);
+        final int generation = ++planGeneration;
         AppExecutors.get().background(() -> {
             PatcherEngine engine = new PatcherEngine(payload(),
                     new File(app().storageRoot(), "patcher-work"));
             Result<PatchPlan> planned = engine.plan(selectedApk, profileFor(analysis), abis,
                     null, selectedSigningKey.fingerprint, null);
             AppExecutors.get().main(() -> {
+                if (generation != planGeneration) {
+                    return;
+                }
                 if (!planned.isOk()) {
-                    Dialogs.showError(this, getString(R.string.patcher_failed),
-                            planned.errorCode() + ": " + planned.errorMessage());
+                    updatePlanButton();
+                    showPatcherError(planned.errorCode(), planned.errorMessage());
                     return;
                 }
                 plan = planned.value();
-                column.addView(title(getString(R.string.patcher_plan)));
-                column.addView(mono(plan.toText()));
-                column.addView(button(getString(R.string.patcher_copy_report),
-                        v -> Clipboard.copyText(this, "plan", plan.toText())));
+                planReport = addReport(getString(R.string.patcher_report_plan_title),
+                        plan.toText(), "plan");
                 patchButton.setEnabled(plan.canProceed());
+                updatePlanButton();
             });
         });
     }
@@ -355,13 +380,16 @@ public final class PatcherActivity extends BaseScreenActivity {
     private void runPatch() {
         SigningKeys.Loaded selectedSigningKey = signingKey;
         if (selectedSigningKey == null) {
-            Dialogs.showError(this, getString(R.string.patcher_failed),
-                    getString(R.string.patcher_signing_missing));
+            showPatcherError("SIGNING", getString(R.string.patcher_signing_missing));
             return;
         }
         patchButton.setEnabled(false);
         planButton.setEnabled(false);
-        column.addView(body(getString(R.string.patcher_running)));
+        removeReport(outcomeReport);
+        outcomeReport = null;
+        removeReport(errorReport);
+        errorReport = null;
+        showRunningStatus();
         AppExecutors.get().background(() -> {
             PatcherEngine engine = new PatcherEngine(payload(),
                     new File(app().storageRoot(), "patcher-work"));
@@ -372,23 +400,20 @@ public final class PatcherActivity extends BaseScreenActivity {
                     outputName, publicDir);
             AppExecutors.get().main(() -> {
                 planButton.setEnabled(true);
+                hideRunningStatus();
                 if (!patched.isOk()) {
-                    Dialogs.showError(this, getString(R.string.patcher_failed),
-                            patched.errorCode() + ": " + patched.errorMessage());
+                    showPatcherError(patched.errorCode(), patched.errorMessage());
                     return;
                 }
                 PatchOutcome outcome = patched.value();
                 saveLastPatchReport(outcome);
                 patchButton.setEnabled(false);
-                column.addView(title(outcome.succeeded()
+                String resultTitle = outcome.succeeded()
                         ? getString(R.string.patcher_done, outputName)
-                        : getString(R.string.patcher_failed)));
-                column.addView(mono(outcome.toReportText()));
-                column.addView(button(getString(R.string.patcher_copy_report),
-                        v -> Clipboard.copyText(this, "patch-report", outcome.toReportText())));
+                        : getString(R.string.patcher_failed);
+                outcomeReport = addReport(resultTitle, outcome.toReportText(), "patch-report");
                 if (!outcome.succeeded()) {
-                    Dialogs.showError(this, getString(R.string.patcher_failed),
-                            String.join("\n", outcome.blockers));
+                    showPatcherError("VERIFY", String.join("\n", outcome.blockers));
                     return;
                 }
                 offerBundledRegionModule();
@@ -409,15 +434,13 @@ public final class PatcherActivity extends BaseScreenActivity {
                     return;
                 }
                 if (!result.isOk()) {
-                    signingStatus.setText(result.errorCode() + ": " + result.errorMessage());
+                    signingStatus.setText(R.string.patcher_signing_unavailable);
                     updatePlanButton();
-                    Dialogs.showError(this, getString(R.string.patcher_failed),
-                            result.errorCode() + ": " + result.errorMessage());
+                    showPatcherError(result.errorCode(), result.errorMessage());
                     return;
                 }
                 signingKey = result.value();
-                signingStatus.setText(getString(R.string.patcher_signing_default_status,
-                        signingKey.fingerprint));
+                signingStatus.setText(R.string.patcher_signing_ready_default);
                 patchButton.setEnabled(false);
                 updatePlanButton();
             });
@@ -432,8 +455,13 @@ public final class PatcherActivity extends BaseScreenActivity {
 
     private void pickSigningKeystore() {
         signingGeneration++;
+        planGeneration++;
         signingKey = null;
         plan = null;
+        removeReport(planReport);
+        planReport = null;
+        removeReport(errorReport);
+        errorReport = null;
         if (signingStatus != null) {
             signingStatus.setText(R.string.patcher_signing_loading);
         }
@@ -447,7 +475,7 @@ public final class PatcherActivity extends BaseScreenActivity {
         try {
             startActivityForResult(intent, REQUEST_PICK_KEYSTORE);
         } catch (android.content.ActivityNotFoundException e) {
-            Dialogs.showError(this, getString(R.string.state_error), e.getMessage());
+            showPatcherError("KEYSTORE_PICKER", e.getMessage());
         }
     }
 
@@ -472,8 +500,8 @@ public final class PatcherActivity extends BaseScreenActivity {
             } catch (IOException e) {
                 //noinspection ResultOfMethodCallIgnored
                 temporary.delete();
-                AppExecutors.get().main(() -> Dialogs.showError(this,
-                        getString(R.string.patcher_failed), e.getMessage()));
+                AppExecutors.get().main(() -> showPatcherError("KEYSTORE_IMPORT",
+                        e.getMessage()));
             }
         });
     }
@@ -533,8 +561,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                 if (!aliases.isOk()) {
                     Arrays.fill(storePassword, '\0');
                     Arrays.fill(keyPassword, '\0');
-                    Dialogs.showError(this, getString(R.string.patcher_failed),
-                            aliases.errorCode() + ": " + aliases.errorMessage());
+                    showPatcherError(aliases.errorCode(), aliases.errorMessage());
                     return;
                 }
                 List<String> names = aliases.value();
@@ -543,9 +570,13 @@ public final class PatcherActivity extends BaseScreenActivity {
                             storePassword, keyPassword);
                     return;
                 }
+                String[] safeLabels = new String[names.size()];
+                for (int i = 0; i < safeLabels.length; i++) {
+                    safeLabels[i] = getString(R.string.patcher_keystore_key_option, i + 1);
+                }
                 new MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.patcher_keystore_alias_title)
-                        .setItems(names.toArray(new String[0]), (dialog, which) ->
+                        .setTitle(R.string.patcher_keystore_key_title)
+                        .setItems(safeLabels, (dialog, which) ->
                                 loadImportedKey(keystore, names.get(which), generation,
                                         storePassword, keyPassword))
                         .setOnCancelListener(dialog -> {
@@ -572,18 +603,214 @@ public final class PatcherActivity extends BaseScreenActivity {
                     return;
                 }
                 if (!loaded.isOk()) {
-                    Dialogs.showError(this, getString(R.string.patcher_failed),
-                            loaded.errorCode() + ": " + loaded.errorMessage());
+                    showPatcherError(loaded.errorCode(), loaded.errorMessage());
                     return;
                 }
                 signingKey = loaded.value();
                 plan = null;
+                removeReport(planReport);
+                planReport = null;
                 patchButton.setEnabled(false);
-                signingStatus.setText(getString(R.string.patcher_signing_external_status,
-                        signingKey.alias, signingKey.fingerprint));
+                signingStatus.setText(R.string.patcher_signing_ready_external);
                 updatePlanButton();
             });
         });
+    }
+
+    private void showRunningStatus() {
+        if (runningStatus == null) {
+            runningStatus = body(getString(R.string.patcher_running));
+            runningStatus.setContentDescription(
+                    getString(R.string.patcher_running_content_description));
+            column.addView(runningStatus, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            runningStatus.setText(R.string.patcher_running);
+            runningStatus.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void hideRunningStatus() {
+        if (runningStatus != null) {
+            column.removeView(runningStatus);
+            runningStatus = null;
+        }
+    }
+
+    private void clearReportSections() {
+        removeReport(analysisReport);
+        removeReport(planReport);
+        removeReport(outcomeReport);
+        removeReport(errorReport);
+        analysisReport = null;
+        planReport = null;
+        outcomeReport = null;
+        errorReport = null;
+    }
+
+    private void removeReport(ReportSection section) {
+        if (section != null && section.card.getParent() == column) {
+            column.removeView(section.card);
+        }
+    }
+
+    private ReportSection addReport(String heading, String reportText, String clipboardLabel) {
+        String safeReport = redactSensitiveDetail(reportText);
+        ReportSection section = new ReportSection(heading, safeReport, clipboardLabel);
+        if (clipboardLabel != null) {
+            section.copy.setOnClickListener(v ->
+                    Clipboard.copyText(this, clipboardLabel, safeReport));
+        }
+        column.addView(section.card);
+        return section;
+    }
+
+    /** Shows a short actionable message while keeping technical details behind a disclosure. */
+    private void showPatcherError(String code, String detail) {
+        String safeDetail = redactSensitiveDetail(detail);
+        String technical = code == null || code.isEmpty()
+                ? safeDetail : code + (safeDetail.isEmpty() ? "" : ": " + safeDetail);
+        Dialogs.showErrorWithDetails(this, getString(R.string.patcher_failed),
+                localizedErrorSummary(code), technical);
+        removeReport(errorReport);
+        errorReport = null;
+        if (!technical.isEmpty()) {
+            errorReport = addReport(getString(R.string.patcher_error_details_title),
+                    technical, null);
+        }
+    }
+
+    private String localizedErrorSummary(String code) {
+        if ("APK_CHANGED".equals(code)) {
+            return getString(R.string.patcher_error_apk_changed);
+        }
+        if ("APK_ENTRY_UNREADABLE".equals(code)
+                || "APK_UNSUPPORTED_COMPRESSION".equals(code)) {
+            return getString(R.string.patcher_error_apk_entry_unreadable);
+        }
+        if ("APK_MANIFEST_UNREADABLE".equals(code)
+                || "APK_NO_MANIFEST".equals(code)
+                || "APK_NO_PACKAGE".equals(code)) {
+            return getString(R.string.patcher_error_apk_manifest);
+        }
+        if (code != null && code.startsWith("APK_")) {
+            return getString(R.string.patcher_error_apk_invalid);
+        }
+        return getString(R.string.patcher_failed);
+    }
+
+    private String redactSensitiveDetail(String detail) {
+        if (detail == null) {
+            return "";
+        }
+        StringBuilder safe = new StringBuilder(detail.length());
+        boolean privateKey = false;
+        for (String line : detail.split("\\r?\\n", -1)) {
+            String lower = line.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("-----begin") && lower.contains("private key")) {
+                privateKey = true;
+                safe.append("[private key hidden]\n");
+                continue;
+            }
+            if (privateKey) {
+                if (lower.contains("-----end") && lower.contains("private key")) {
+                    privateKey = false;
+                }
+                continue;
+            }
+            if (lower.contains("fingerprint") || lower.contains("alias")
+                    || lower.contains("certificate") || lower.contains("sha-256")
+                    || lower.contains("sha256") || lower.contains("signature")
+                    || lower.contains("подпись") || lower.contains("private key")
+                    || lower.contains("password") || lower.contains("passwd")
+                    || lower.contains("passphrase") || lower.contains("secret")) {
+                safe.append("[sensitive signing detail hidden]\n");
+            } else {
+                safe.append(line).append('\n');
+            }
+        }
+        return safe.toString().trim();
+    }
+
+    private final class ReportSection {
+        private final MaterialCardView card;
+        private final MaterialButton toggle;
+        private final TextView details;
+        private final MaterialButton copy;
+        private final String heading;
+        private boolean expanded;
+
+        ReportSection(String heading, String reportText, String clipboardLabel) {
+            this.heading = heading;
+            card = new MaterialCardView(PatcherActivity.this);
+            card.setCardBackgroundColor(themeColor(
+                    com.google.android.material.R.attr.colorSurfaceContainerLow));
+            card.setStrokeColor(themeColor(
+                    com.google.android.material.R.attr.colorOutlineVariant));
+            card.setStrokeWidth(dp(1));
+            card.setRadius(dp(16));
+            card.setCardElevation(0);
+            card.setUseCompatPadding(false);
+            card.setContentPadding(dp(8), dp(4), dp(8), dp(8));
+
+            LinearLayout inner = new LinearLayout(PatcherActivity.this);
+            inner.setOrientation(LinearLayout.VERTICAL);
+
+            toggle = new MaterialButton(PatcherActivity.this);
+            toggle.setAllCaps(false);
+            toggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            toggle.setMinHeight(dp(52));
+            toggle.setInsetTop(0);
+            toggle.setInsetBottom(0);
+            toggle.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
+            toggle.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
+            toggle.setBackgroundTintList(ColorStateList.valueOf(themeColor(
+                    com.google.android.material.R.attr.colorSurfaceContainerHigh)));
+            toggle.setOnClickListener(v -> setExpanded(!expanded));
+            inner.addView(toggle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            details = mono(reportText == null ? "" : reportText);
+            details.setContentDescription(getString(
+                    R.string.patcher_report_content_description));
+            details.setPadding(dp(8), dp(12), dp(8), dp(4));
+            details.setVisibility(View.GONE);
+            inner.addView(details, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            copy = clipboardLabel == null ? null
+                    : button(getString(R.string.patcher_copy_report),
+                    v -> Clipboard.copyText(PatcherActivity.this, clipboardLabel, reportText));
+            if (copy != null) {
+                copy.setContentDescription(getString(
+                        R.string.patcher_report_copy_description, heading));
+                copy.setVisibility(View.GONE);
+                inner.addView(copy);
+            }
+
+            card.addView(inner, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = dp(10);
+            card.setLayoutParams(params);
+            setExpanded(false);
+        }
+
+        private void setExpanded(boolean expanded) {
+            this.expanded = expanded;
+            details.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            if (copy != null) {
+                copy.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            }
+            toggle.setSelected(expanded);
+            toggle.setText(getString(expanded
+                    ? R.string.patcher_report_header_expanded
+                    : R.string.patcher_report_header_collapsed, heading));
+            toggle.setContentDescription(getString(expanded
+                    ? R.string.patcher_report_collapse_description
+                    : R.string.patcher_report_expand_description, heading));
+        }
     }
 
     /** Отчёт последнего патча сохраняется для экрана доступов (§15.2, diff manifest). */
@@ -591,7 +818,8 @@ public final class PatcherActivity extends BaseScreenActivity {
         try {
             java.nio.file.Files.write(
                     new File(app().storageRoot(), AccessActivity.LAST_PATCH_DIFF_FILE).toPath(),
-                    outcome.toReportText().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    redactSensitiveDetail(outcome.toReportText())
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
             // Отчёт не критичен для результата патча: экран доступов покажет пустое состояние.
         }

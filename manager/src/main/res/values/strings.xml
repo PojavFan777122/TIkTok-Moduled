@@ -4,7 +4,7 @@
     <string name="app_name">TModules</string>
 
     <!-- Экраны (§21.2) -->
-    <string name="screen_main">TModules</string>
+    <string name="screen_main">Главная</string>
     <string name="screen_patcher">Патчер</string>
     <string name="screen_modules">Модули</string>
     <string name="screen_module_card">Карточка модуля</string>
@@ -73,6 +73,10 @@
     <string name="patcher_key_password">Пароль ключа (необязательно)</string>
     <string name="patcher_keystore_alias_title">Выберите alias ключа</string>
     <string name="patcher_copy_report">Скопировать отчёт</string>
+    <string name="patcher_error_apk_invalid">Не удалось проверить APK. Выберите исправный файл и попробуйте снова.</string>
+    <string name="patcher_error_apk_changed">APK изменился после анализа. Выберите файл заново.</string>
+    <string name="patcher_error_apk_entry_unreadable">Не удалось проверить содержимое APK. Возможно, файл повреждён.</string>
+    <string name="patcher_error_apk_manifest">Не удалось прочитать сведения приложения из APK.</string>
     <string name="patcher_payload_missing">Ресурсы платформы (runtime DEX) не найдены в этом билде: патч недоступен. Это честная диагностика, а не молчаливый отказ.</string>
 
     <!-- Модули (§11) -->

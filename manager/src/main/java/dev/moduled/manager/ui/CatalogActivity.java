@@ -1,12 +1,20 @@
 package dev.moduled.manager.ui;
 
 import android.os.Bundle;
+import android.graphics.Color;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.View;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import dev.moduled.core.CatalogIndex;
 import dev.moduled.core.RemoteDescriptor;
 import dev.moduled.core.Result;
@@ -45,6 +53,7 @@ public final class CatalogActivity extends BaseScreenActivity {
 
     private LinearLayout column;
     private LinearLayout resultsColumn;
+    private LinearLayout notesColumn;
     private EditText searchField;
     private final boolean[] cancelFlag = new boolean[1];
     private final Map<String, List<SourceEntry>> merged = new LinkedHashMap<>();
@@ -74,13 +83,13 @@ public final class CatalogActivity extends BaseScreenActivity {
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_catalog);
         column = scrollContent();
-        column.addView(body(getString(R.string.catalog_https_only)));
-        column.addView(button(getString(R.string.catalog_refresh), v -> refreshCatalogs()));
-        column.addView(button(getString(R.string.catalog_cancel), v -> cancelFlag[0] = true));
-        column.addView(button(getString(R.string.catalog_add_source), v -> addSourcePrompt()));
+        column.addView(actionPanel());
 
-        searchField = new EditText(this);
-        searchField.setHint(R.string.catalog_search_hint);
+        TextInputLayout searchLayout = new TextInputLayout(this);
+        searchLayout.setHint(getString(R.string.catalog_search_hint));
+        searchLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        searchLayout.setBoxCornerRadii(dp(14), dp(14), dp(14), dp(14));
+        searchField = new TextInputEditText(this);
         searchField.setMinHeight(dp(48));
         searchField.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -98,13 +107,41 @@ public final class CatalogActivity extends BaseScreenActivity {
                 renderResults(s.toString());
             }
         });
-        column.addView(searchField);
+        searchLayout.addView(searchField, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        searchParams.bottomMargin = dp(16);
+        column.addView(searchLayout, searchParams);
 
         resultsColumn = new LinearLayout(this);
         resultsColumn.setOrientation(LinearLayout.VERTICAL);
         column.addView(resultsColumn);
 
+        notesColumn = new LinearLayout(this);
+        notesColumn.setOrientation(LinearLayout.VERTICAL);
+        column.addView(notesColumn);
+
         loadCaches();
+    }
+
+    private MaterialCardView actionPanel() {
+        MaterialCardView card = surfaceCard();
+        LinearLayout inner = vertical();
+        inner.setPadding(dp(16), dp(14), dp(16), dp(10));
+        inner.addView(cardTitle(getString(R.string.screen_catalog)));
+        inner.addView(body(getString(R.string.catalog_https_only)));
+        inner.addView(button(getString(R.string.catalog_refresh), v -> refreshCatalogs()));
+        inner.addView(textButton(getString(R.string.catalog_cancel),
+                v -> cancelFlag[0] = true));
+        inner.addView(textButton(getString(R.string.catalog_add_source),
+                v -> addSourcePrompt()));
+        card.addView(inner);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(16);
+        card.setLayoutParams(params);
+        return card;
     }
 
     private void addSourcePrompt() {
@@ -163,8 +200,9 @@ public final class CatalogActivity extends BaseScreenActivity {
                 merged.clear();
                 merged.putAll(result);
                 renderResults(searchField.getText().toString());
+                notesColumn.removeAllViews();
                 for (String note : notes) {
-                    column.addView(body(note));
+                    notesColumn.addView(body(note));
                 }
             });
         });
@@ -202,8 +240,9 @@ public final class CatalogActivity extends BaseScreenActivity {
                 }
             }
             AppExecutors.get().main(() -> {
+                notesColumn.removeAllViews();
                 for (String note : notes) {
-                    column.addView(body(note));
+                    notesColumn.addView(body(note));
                 }
                 loadCaches();
             });
@@ -264,13 +303,12 @@ public final class CatalogActivity extends BaseScreenActivity {
     }
 
     private MaterialCardView entryCard(String moduleId, List<SourceEntry> entries) {
-        MaterialCardView card = new MaterialCardView(this);
-        int pad = dp(12);
-        card.setContentPadding(pad, pad, pad, pad);
+        MaterialCardView card = surfaceCard();
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(16), dp(14), dp(16), dp(10));
         SourceEntry first = entries.get(0);
-        inner.addView(title(first.entry.name != null ? first.entry.name : moduleId));
+        inner.addView(cardTitle(first.entry.name != null ? first.entry.name : moduleId));
         inner.addView(body(moduleId));
         if (first.entry.description != null && !first.entry.description.isEmpty()) {
             inner.addView(body(first.entry.description));
@@ -280,7 +318,7 @@ public final class CatalogActivity extends BaseScreenActivity {
             inner.addView(body(getString(R.string.catalog_duplicate_id, moduleId)));
         }
         for (SourceEntry entry : entries) {
-            inner.addView(button(getString(R.string.catalog_install) + " · " + entry.source.url,
+            inner.addView(textButton(getString(R.string.catalog_install) + " · " + entry.source.url,
                     v -> confirmInstall(entry)));
         }
         card.addView(inner, new ViewGroup.LayoutParams(
@@ -290,6 +328,48 @@ public final class CatalogActivity extends BaseScreenActivity {
         params.bottomMargin = dp(8);
         card.setLayoutParams(params);
         return card;
+    }
+
+    private MaterialCardView surfaceCard() {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainer));
+        card.setRadius(dp(20));
+        card.setCardElevation(0);
+        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
+        card.setStrokeWidth(dp(1));
+        card.setUseCompatPadding(false);
+        return card;
+    }
+
+    private LinearLayout vertical() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView cardTitle(String text) {
+        TextView view = title(text);
+        view.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
+        view.setPadding(0, 0, 0, dp(4));
+        return view;
+    }
+
+    private MaterialButton textButton(String text, View.OnClickListener listener) {
+        MaterialButton action = new MaterialButton(this);
+        action.setText(text);
+        action.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        action.setMinHeight(dp(48));
+        action.setInsetTop(0);
+        action.setInsetBottom(0);
+        action.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
+        action.setTextColor(themeColor(com.google.android.material.R.attr.colorPrimary));
+        action.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(2);
+        action.setLayoutParams(params);
+        return action;
     }
 
     private void confirmInstall(SourceEntry entry) {

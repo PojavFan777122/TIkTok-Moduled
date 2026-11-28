@@ -1,10 +1,16 @@
 package dev.moduled.manager.ui;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import dev.moduled.core.Result;
@@ -50,15 +56,34 @@ public final class ModulesActivity extends BaseScreenActivity {
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_modules);
         column = scrollContent();
-        column.addView(button(getString(R.string.modules_install_file), v -> pickModuleFile()));
-        column.addView(button(getString(R.string.modules_disable_all), v -> confirmDisableAll()));
-        column.addView(button(getString(R.string.modules_restart_host), v -> restartHost()));
-        column.addView(button(getString(R.string.modules_install_bundled),
-                v -> showBundledDialog()));
+        column.addView(actionPanel());
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setTag("module-list");
         column.addView(list);
+    }
+
+    private MaterialCardView actionPanel() {
+        MaterialCardView card = surfaceCard();
+        LinearLayout inner = vertical();
+        inner.setPadding(dp(16), dp(14), dp(16), dp(10));
+        inner.addView(cardTitle(getString(R.string.screen_modules)));
+        inner.addView(button(getString(R.string.modules_install_file), v -> pickModuleFile()));
+        inner.addView(textButton(getString(R.string.modules_install_bundled),
+                v -> showBundledDialog(), themeColor(
+                        com.google.android.material.R.attr.colorPrimary)));
+        inner.addView(textButton(getString(R.string.modules_disable_all),
+                v -> confirmDisableAll(), themeColor(
+                        com.google.android.material.R.attr.colorError)));
+        inner.addView(textButton(getString(R.string.modules_restart_host),
+                v -> restartHost(), themeColor(
+                        com.google.android.material.R.attr.colorPrimary)));
+        card.addView(inner);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(16);
+        card.setLayoutParams(params);
+        return card;
     }
 
     @Override
@@ -97,15 +122,14 @@ public final class ModulesActivity extends BaseScreenActivity {
     }
 
     private MaterialCardView moduleCard(ModuleRecord record, long generation) {
-        MaterialCardView card = new MaterialCardView(this);
-        int pad = dp(12);
-        card.setContentPadding(pad, pad, pad, pad);
+        MaterialCardView card = surfaceCard();
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(16), dp(14), dp(16), dp(10));
 
         String badge = record.state.bundled
                 ? " · " + getString(R.string.modules_bundled_badge) : "";
-        inner.addView(title(record.manifest.name + badge));
+        inner.addView(cardTitle(record.manifest.name + badge));
         inner.addView(body(record.id() + " · " + record.manifest.version));
 
         // Состояние дублируется текстом, а не только цветом/положением (§21.8).
@@ -134,6 +158,48 @@ public final class ModulesActivity extends BaseScreenActivity {
         params.bottomMargin = dp(8);
         card.setLayoutParams(params);
         return card;
+    }
+
+    private MaterialCardView surfaceCard() {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainer));
+        card.setRadius(dp(20));
+        card.setCardElevation(0);
+        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
+        card.setStrokeWidth(dp(1));
+        card.setUseCompatPadding(false);
+        return card;
+    }
+
+    private LinearLayout vertical() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView cardTitle(String text) {
+        TextView view = title(text);
+        view.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
+        view.setPadding(0, 0, 0, dp(4));
+        return view;
+    }
+
+    private MaterialButton textButton(String text, View.OnClickListener listener, int textColor) {
+        MaterialButton action = new MaterialButton(this);
+        action.setText(text);
+        action.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        action.setMinHeight(dp(48));
+        action.setInsetTop(0);
+        action.setInsetBottom(0);
+        action.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
+        action.setTextColor(textColor);
+        action.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(2);
+        action.setLayoutParams(params);
+        return action;
     }
 
     private boolean brokenState(ModuleRecord record) {

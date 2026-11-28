@@ -1,10 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Базовая 4 dp шкала отступов для экранов менеджера. -->
+    <dimen name="moduled_space_4">4dp</dimen>
+    <dimen name="moduled_space_8">8dp</dimen>
+    <dimen name="moduled_space_12">12dp</dimen>
+    <dimen name="moduled_space_16">16dp</dimen>
+    <dimen name="moduled_space_20">20dp</dimen>
+    <dimen name="moduled_space_24">24dp</dimen>
+    <dimen name="moduled_space_32">32dp</dimen>
+    <dimen name="moduled_space_40">40dp</dimen>
+    <dimen name="moduled_space_48">48dp</dimen>
+
+    <!-- Скругления Material 3: extra-small, small, medium, large, extra-large, full. -->
+    <dimen name="moduled_corner_extra_small">4dp</dimen>
+    <dimen name="moduled_corner_small">8dp</dimen>
+    <dimen name="moduled_corner_medium">12dp</dimen>
+    <dimen name="moduled_corner_large">16dp</dimen>
+    <dimen name="moduled_corner_extra_large">28dp</dimen>
+    <dimen name="moduled_corner_full">999dp</dimen>
+    <dimen name="moduled_corner_card">@dimen/moduled_corner_medium</dimen>
+    <dimen name="moduled_corner_dialog">@dimen/moduled_corner_extra_large</dimen>
+    <dimen name="moduled_corner_button">@dimen/moduled_corner_full</dimen>
+
     <!-- Нажимаемые области не менее 48 dp (ТЗ §21.3). -->
     <dimen name="moduled_touch_target">48dp</dimen>
-    <dimen name="moduled_gap">16dp</dimen>
-    <dimen name="moduled_gap_small">8dp</dimen>
-    <dimen name="moduled_screen_margin">16dp</dimen>
+    <dimen name="moduled_icon_size">24dp</dimen>
+    <dimen name="moduled_icon_size_small">20dp</dimen>
+    <dimen name="moduled_icon_size_large">32dp</dimen>
+
+    <!-- Семантические имена и прежние ресурсы оставлены для совместимости. -->
+    <dimen name="moduled_gap">@dimen/moduled_space_16</dimen>
+    <dimen name="moduled_gap_small">@dimen/moduled_space_8</dimen>
+    <dimen name="moduled_item_gap">@dimen/moduled_space_12</dimen>
+    <dimen name="moduled_section_gap">@dimen/moduled_space_24</dimen>
+    <dimen name="moduled_content_padding">@dimen/moduled_space_16</dimen>
+    <dimen name="moduled_screen_margin">@dimen/moduled_space_16</dimen>
     <!-- Узкий экран от 360 dp проверяется на этих отступах. -->
-    <dimen name="moduled_narrow_margin">12dp</dimen>
+    <dimen name="moduled_narrow_margin">@dimen/moduled_space_12</dimen>
 </resources>

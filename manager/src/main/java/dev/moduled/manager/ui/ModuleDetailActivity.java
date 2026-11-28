@@ -1,9 +1,17 @@
 package dev.moduled.manager.ui;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import dev.moduled.core.Result;
 import dev.moduled.manager.AppExecutors;
 import dev.moduled.manager.R;
@@ -37,9 +45,7 @@ public final class ModuleDetailActivity extends BaseScreenActivity {
         toolbar.setTitle(R.string.screen_module_card);
         moduleId = getIntent().getStringExtra(EXTRA_MODULE_ID);
         column = scrollContent();
-        column.addView(button(getString(R.string.card_open_editor), v -> openEditor()));
-        column.addView(button(getString(R.string.card_update), v -> checkUpdate()));
-        column.addView(button(getString(R.string.card_uninstall), v -> confirmUninstall()));
+        column.addView(actionPanel());
         refresh();
     }
 
@@ -57,33 +63,116 @@ public final class ModuleDetailActivity extends BaseScreenActivity {
 
     private void render(Result<ModuleRecord> result) {
         column.removeAllViews();
-        column.addView(button(getString(R.string.card_open_editor), v -> openEditor()));
-        column.addView(button(getString(R.string.card_update), v -> checkUpdate()));
-        column.addView(button(getString(R.string.card_uninstall), v -> confirmUninstall()));
+        column.addView(actionPanel());
         if (!result.isOk()) {
-            column.addView(body(getString(R.string.state_error) + ": "
+            column.addView(errorCard(getString(R.string.state_error) + ": "
                     + result.errorCode() + " " + result.errorMessage()));
             return;
         }
         ModuleRecord record = result.value();
         ModuleState state = record.state;
-        column.addView(title(record.manifest.name));
-        column.addView(body(record.manifest.description));
-        column.addView(body(getString(R.string.card_version,
+        MaterialCardView summary = surfaceCard();
+        LinearLayout details = vertical();
+        details.setPadding(dp(16), dp(14), dp(16), dp(16));
+        details.addView(cardTitle(record.manifest.name));
+        details.addView(body(record.manifest.description));
+        details.addView(body(getString(R.string.card_version,
                 record.manifest.version, (int) record.manifest.versionCode)));
-        column.addView(body(sourceLine(state)));
-        column.addView(body(state.trustConfirmed
+        details.addView(body(sourceLine(state)));
+        details.addView(body(state.trustConfirmed
                 ? getString(R.string.card_trust_confirmed,
                 Formatters.shortHash(state.authorKeyFingerprint))
                 : getString(R.string.card_trust_not_confirmed)));
-        column.addView(body(getString(R.string.card_archive_hash,
+        details.addView(body(getString(R.string.card_archive_hash,
                 Formatters.groupedHash(state.archiveSha256))));
-        column.addView(body("DEX SHA-256: " + Formatters.groupedHash(record.dexSha256)));
-        column.addView(body("Конфиг: " + Formatters.humanSize(record.configBytes)
+        details.addView(body("DEX SHA-256: " + Formatters.groupedHash(record.dexSha256)));
+        details.addView(body("Конфиг: " + Formatters.humanSize(record.configBytes)
                 + ", SHA-256 " + Formatters.shortHash(record.configSha256)));
+        summary.addView(details);
+        column.addView(summary);
 
-        column.addView(title(getString(R.string.card_errors)));
-        column.addView(mono(moduleErrors()));
+        MaterialCardView errors = surfaceCard();
+        LinearLayout errorContent = vertical();
+        errorContent.setPadding(dp(16), dp(14), dp(16), dp(16));
+        errorContent.addView(cardTitle(getString(R.string.card_errors)));
+        errorContent.addView(mono(moduleErrors()));
+        errors.addView(errorContent);
+        column.addView(errors);
+    }
+
+    private MaterialCardView actionPanel() {
+        MaterialCardView card = surfaceCard();
+        LinearLayout inner = vertical();
+        inner.setPadding(dp(16), dp(14), dp(16), dp(10));
+        inner.addView(cardTitle(getString(R.string.screen_module_card)));
+        inner.addView(button(getString(R.string.card_open_editor), v -> openEditor()));
+        inner.addView(textButton(getString(R.string.card_update), v -> checkUpdate(),
+                themeColor(com.google.android.material.R.attr.colorPrimary)));
+        inner.addView(textButton(getString(R.string.card_uninstall), v -> confirmUninstall(),
+                themeColor(com.google.android.material.R.attr.colorError)));
+        card.addView(inner);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(16);
+        card.setLayoutParams(params);
+        return card;
+    }
+
+    private MaterialCardView errorCard(String message) {
+        MaterialCardView card = surfaceCard();
+        LinearLayout content = vertical();
+        content.setPadding(dp(16), dp(14), dp(16), dp(16));
+        TextView heading = cardTitle(getString(R.string.state_error));
+        heading.setTextColor(themeColor(com.google.android.material.R.attr.colorError));
+        content.addView(heading);
+        content.addView(body(message));
+        card.addView(content);
+        return card;
+    }
+
+    private MaterialCardView surfaceCard() {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainer));
+        card.setRadius(dp(20));
+        card.setCardElevation(0);
+        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
+        card.setStrokeWidth(dp(1));
+        card.setUseCompatPadding(false);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(12);
+        card.setLayoutParams(params);
+        return card;
+    }
+
+    private LinearLayout vertical() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView cardTitle(String text) {
+        TextView view = title(text);
+        view.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
+        view.setPadding(0, 0, 0, dp(4));
+        return view;
+    }
+
+    private MaterialButton textButton(String text, View.OnClickListener listener, int color) {
+        MaterialButton action = new MaterialButton(this);
+        action.setText(text);
+        action.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        action.setMinHeight(dp(48));
+        action.setInsetTop(0);
+        action.setInsetBottom(0);
+        action.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
+        action.setTextColor(color);
+        action.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        action.setLayoutParams(params);
+        return action;
     }
 
     /**

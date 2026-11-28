@@ -5,12 +5,10 @@ import com.android.apksig.ApkVerifier;
 import dev.moduled.core.Hashing;
 import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.cert.X509Certificate;
@@ -43,6 +41,8 @@ import java.util.zip.ZipOutputStream;
  * </ol>
  */
 public final class PatcherEngine {
+
+    private static final long MAX_MANIFEST_BYTES = 4L * 1024 * 1024;
 
     /** Префикс записи runtime DEX в патченном APK (PAT-05). */
     public static final String ENTRY_RUNTIME_DEX = RuntimePayload.ENTRY_DEX;
@@ -251,6 +251,11 @@ public final class PatcherEngine {
             return Result.ok(outcome.build());
         }
 
+        Result<Void> unchanged = verifyInputSnapshot(plan, apk);
+        if (!unchanged.isOk()) {
+            return Result.fail(unchanged.errorCode(), unchanged.errorMessage());
+        }
+
         if (!workDirectory.isDirectory() && !workDirectory.mkdirs()) {
             return Result.fail("PATCH_NO_WORKDIR",
                     "Не удалось создать рабочий каталог: " + workDirectory);
@@ -374,6 +379,8 @@ public final class PatcherEngine {
         List<String> keptAbis = plan.keptAbis;
         try (ZipFile source = new ZipFile(apk);
              ZipOutputStream out = new ZipOutputStream(new FileOutputStream(target))) {
+            ZipEntrySupport.ExpansionBudget budget = new ZipEntrySupport.ExpansionBudget(
+                    ZipEntrySupport.MAX_APK_UNPACKED_BYTES);
             Enumeration<? extends ZipEntry> entries = source.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
@@ -398,23 +405,33 @@ public final class PatcherEngine {
                 if ("AndroidManifest.xml".equals(name)) {
                     content = manifestBytes;
                 } else {
-                    Result<byte[]> read = readEntry(source, entry, Limits.MAX_DOWNLOAD_BYTES);
-                    if (!read.isOk()) {
-                        return Result.fail(read.errorCode(), read.errorMessage());
+                    ZipEntry written = ZipEntrySupport.sourceEntry(entry);
+                    out.putNextEntry(written);
+                    Result<Void> copied = ZipEntrySupport.copy(source, entry, out,
+                            Limits.MAX_APK_FILE_BYTES, budget);
+                    IOException closeError = null;
+                    try {
+                        out.closeEntry();
+                    } catch (IOException e) {
+                        closeError = e;
                     }
-                    content = read.value();
+                    if (!copied.isOk()) {
+                        return Result.fail(copied.errorCode(), copied.errorMessage());
+                    }
+                    if (closeError != null) {
+                        return Result.fail("REPACK_FAILED",
+                                "Запись " + name + " не записалась: " + closeError.getMessage());
+                    }
+                    continue;
                 }
-                ZipEntry written = new ZipEntry(name);
+                ZipEntry written = ZipEntrySupport.copyMetadata(entry);
+                written.setMethod(entry.getMethod());
                 if (entry.getMethod() == ZipEntry.STORED) {
-                    written.setMethod(ZipEntry.STORED);
                     written.setSize(content.length);
                     written.setCompressedSize(content.length);
                     CRC32 crc = new CRC32();
                     crc.update(content);
                     written.setCrc(crc.getValue());
-                }
-                if (entry.getTime() != -1) {
-                    written.setTime(entry.getTime());
                 }
                 out.putNextEntry(written);
                 out.write(content);
@@ -425,7 +442,7 @@ public final class PatcherEngine {
             Collections.sort(added);
             for (String entryName : added) {
                 File file = payloadFile(entryName);
-                    boolean generated = ENTRY_ADAPTER_JSON.equals(entryName)
+                boolean generated = ENTRY_ADAPTER_JSON.equals(entryName)
                         || RuntimePayload.ENTRY_MARKER.equals(entryName);
                 if (!generated && (file == null || !file.isFile())) {
                     return Result.fail("PAYLOAD_MISSING",
@@ -438,19 +455,25 @@ public final class PatcherEngine {
                     content = ("tmoduled-platform " + payload.runtimeVersion + '\n')
                             .getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 } else {
-                    content = Files.readAllBytes(file.toPath());
+                    Result<ZipEntrySupport.FileMetadata> metadata = ZipEntrySupport.metadata(
+                            file, Limits.MAX_APK_FILE_BYTES);
+                    if (!metadata.isOk()) {
+                        return Result.fail(metadata.errorCode(), metadata.errorMessage());
+                    }
+                    ZipEntry written = ZipEntrySupport.entryForFile(entryName,
+                            ZipEntry.STORED, metadata.value());
+                    out.putNextEntry(written);
+                    Result<Void> copied = ZipEntrySupport.copyFile(file, out, metadata.value(),
+                            Limits.MAX_APK_FILE_BYTES);
+                    if (!copied.isOk()) {
+                        return Result.fail(copied.errorCode(), copied.errorMessage());
+                    }
+                    out.closeEntry();
+                    continue;
                 }
-                ZipEntry written = new ZipEntry(entryName);
-                if (entryName.endsWith(".dex") || entryName.endsWith(".so")) {
-                    // DEX и native-библиотеки хранятся несжатыми: DexClassLoader
-                    // на Android 8+ требует прямого доступа к байтам.
-                    written.setMethod(ZipEntry.STORED);
-                    written.setSize(content.length);
-                    written.setCompressedSize(content.length);
-                    CRC32 crc = new CRC32();
-                    crc.update(content);
-                    written.setCrc(crc.getValue());
-                }
+                int method = entryName.endsWith(".dex") || entryName.endsWith(".so")
+                        ? ZipEntry.STORED : ZipEntry.DEFLATED;
+                ZipEntry written = ZipEntrySupport.entryForBytes(entryName, method, content);
                 out.putNextEntry(written);
                 out.write(content);
                 out.closeEntry();
@@ -523,7 +546,8 @@ public final class PatcherEngine {
             if (manifestEntry == null) {
                 return Result.fail("VERIFY_NO_MANIFEST", "В патченном APK нет AndroidManifest.xml");
             }
-            Result<byte[]> manifestBytes = readEntry(zip, manifestEntry, Limits.MAX_DOWNLOAD_BYTES);
+            Result<byte[]> manifestBytes = ZipEntrySupport.read(zip, manifestEntry,
+                    MAX_MANIFEST_BYTES);
             if (!manifestBytes.isOk()) {
                 return Result.fail(manifestBytes.errorCode(), manifestBytes.errorMessage());
             }
@@ -673,7 +697,7 @@ public final class PatcherEngine {
             if (adapter == null) {
                 return null;
             }
-            Result<byte[]> bytes = readEntry(zip, adapter, Limits.MAX_DESCRIPTOR_BYTES);
+            Result<byte[]> bytes = ZipEntrySupport.read(zip, adapter, Limits.MAX_DESCRIPTOR_BYTES);
             if (!bytes.isOk()) {
                 return null;
             }
@@ -702,30 +726,29 @@ public final class PatcherEngine {
             if (entry == null) {
                 return Result.fail("APK_NO_MANIFEST", "В APK нет AndroidManifest.xml");
             }
-            return readEntry(zip, entry, Limits.MAX_DOWNLOAD_BYTES);
+            return ZipEntrySupport.read(zip, entry, MAX_MANIFEST_BYTES);
         } catch (IOException e) {
             return Result.fail("APK_UNREADABLE", "APK не читается: " + e.getMessage());
         }
     }
 
-    private static Result<byte[]> readEntry(ZipFile zip, ZipEntry entry, long limit) {
-        try (InputStream in = zip.getInputStream(entry)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            long total = 0;
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                total += read;
-                if (total > limit) {
-                    return Result.fail("APK_ENTRY_TOO_LARGE",
-                            "Запись " + entry.getName() + " больше " + limit + " байт");
-                }
-                out.write(buffer, 0, read);
+    private static Result<Void> verifyInputSnapshot(PatchPlan plan, File apk) {
+        if (apk == null || !apk.isFile()) {
+            return Result.fail("APK_CHANGED", "Исходный APK недоступен: " + apk);
+        }
+        long currentSize = apk.length();
+        if (currentSize != plan.analysis.sizeBytes) {
+            return Result.fail("APK_CHANGED", "Исходный APK изменился после анализа: размер был "
+                    + plan.analysis.sizeBytes + ", стал " + currentSize + " байт");
+        }
+        try (FileInputStream input = new FileInputStream(apk)) {
+            String currentHash = Hashing.sha256Hex(input, Limits.MAX_APK_FILE_BYTES);
+            if (!plan.analysis.sha256.equalsIgnoreCase(currentHash)) {
+                return Result.fail("APK_CHANGED", "Исходный APK изменился после анализа (SHA-256 не совпадает)");
             }
-            return Result.ok(out.toByteArray());
+            return Result.ok(null);
         } catch (IOException e) {
-            return Result.fail("APK_ENTRY_UNREADABLE",
-                    "Не удалось прочитать " + entry.getName() + ": " + e.getMessage());
+            return Result.fail("APK_UNREADABLE", "Не удалось проверить целостность APK: " + e.getMessage());
         }
     }
 }

@@ -22,6 +22,16 @@
     <color name="moduled_on_surface">#E4E1E9</color>
     <color name="moduled_surface_variant">#45464F</color>
     <color name="moduled_on_surface_variant">#C6C5D0</color>
+    <color name="moduled_surface_dim">#111319</color>
+    <color name="moduled_surface_bright">#373A44</color>
+    <color name="moduled_surface_container_lowest">#0E1016</color>
+    <color name="moduled_surface_container_low">#191B22</color>
+    <color name="moduled_surface_container">#1D2028</color>
+    <color name="moduled_surface_container_high">#272A33</color>
+    <color name="moduled_surface_container_highest">#30343F</color>
+    <color name="moduled_inverse_surface">#E2E1EC</color>
+    <color name="moduled_on_inverse_surface">#30313A</color>
+    <color name="moduled_inverse_primary">#3F5AA6</color>
     <color name="moduled_outline">#90909A</color>
     <color name="moduled_warning">#FFB868</color>
     <color name="moduled_warning_container">#4A2C00</color>

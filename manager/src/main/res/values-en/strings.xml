@@ -2,7 +2,7 @@
 <!-- English is secondary; Russian ships first (§21.3). -->
 <resources>
     <string name="app_name">TModules</string>
-    <string name="screen_main">TModules</string>
+    <string name="screen_main">Home</string>
     <string name="screen_patcher">Patcher</string>
     <string name="screen_modules">Modules</string>
     <string name="screen_module_card">Module card</string>
@@ -65,6 +65,10 @@
     <string name="patcher_key_password">Key password (optional)</string>
     <string name="patcher_keystore_alias_title">Choose key alias</string>
     <string name="patcher_copy_report">Copy report</string>
+    <string name="patcher_error_apk_invalid">Could not verify the APK. Choose a valid file and try again.</string>
+    <string name="patcher_error_apk_changed">The APK changed after analysis. Select it again.</string>
+    <string name="patcher_error_apk_entry_unreadable">Could not verify APK contents. The file may be damaged.</string>
+    <string name="patcher_error_apk_manifest">Could not read app details from the APK.</string>
     <string name="patcher_payload_missing">Platform resources (runtime DEX) are missing from this build: patching is unavailable. This is honest diagnostics, not a silent failure.</string>
     <string name="modules_install_file">Install from file</string>
     <string name="modules_disable_all">Disable all</string>

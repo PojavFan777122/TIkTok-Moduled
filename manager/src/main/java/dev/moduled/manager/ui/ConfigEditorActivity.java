@@ -1,14 +1,19 @@
 package dev.moduled.manager.ui;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.MenuItem;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import androidx.activity.OnBackPressedCallback;
 import androidx.lifecycle.ViewModelProvider;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.snackbar.Snackbar;
 import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
@@ -45,6 +50,7 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
     public static final String EXTRA_MODULE_ID = "moduleId";
     private static final int REQUEST_IMPORT = 4301;
     private static final int REQUEST_EXPORT = 4302;
+    private static final int ACTION_SAVE = 4303;
 
     private ConfigDraftViewModel draftModel;
     private EditText editor;
@@ -60,11 +66,19 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
     @Override
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_editor);
+        toolbar.getMenu().add(0, ACTION_SAVE, 0, R.string.editor_save)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == ACTION_SAVE) {
+                save();
+                return true;
+            }
+            return false;
+        });
         moduleId = getIntent().getStringExtra(EXTRA_MODULE_ID);
         draftModel = new ViewModelProvider(this).get(ConfigDraftViewModel.class);
 
         LinearLayout column = scrollContent();
-        column.addView(body(getString(R.string.editor_module_note)));
 
         editor = new EditText(this);
         editor.setTypeface(Typeface.MONOSPACE);
@@ -79,6 +93,10 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
         editor.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         editor.setMinLines(10);
         editor.setContentDescription(getString(R.string.editor_content_description));
+        editor.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
+        editor.setBackgroundColor(Color.TRANSPARENT);
+        int editorPadding = dp(14);
+        editor.setPadding(editorPadding, editorPadding, editorPadding, editorPadding);
         editor.addTextChangedListener(new android.text.TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {
@@ -95,16 +113,36 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
         });
         editor.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
-        column.addView(editor);
+        MaterialCardView editorSurface = new MaterialCardView(this);
+        editorSurface.setCardBackgroundColor(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerLow));
+        editorSurface.setRadius(dp(20));
+        editorSurface.setCardElevation(0);
+        editorSurface.setStrokeColor(themeColor(
+                com.google.android.material.R.attr.colorOutlineVariant));
+        editorSurface.setStrokeWidth(dp(1));
+        editorSurface.setUseCompatPadding(false);
+        editorSurface.addView(editor);
+        LinearLayout.LayoutParams editorSurfaceParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        editorSurfaceParams.bottomMargin = dp(12);
+        column.addView(editorSurface, editorSurfaceParams);
         Insets.applyImePadding(editor);
 
-        column.addView(button(getString(R.string.editor_save), v -> save()));
+        android.widget.TextView note = body(getString(R.string.editor_module_note));
+        note.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        note.setPadding(dp(4), dp(4), dp(4), dp(12));
+        column.addView(note);
+
         LinearLayout importExport = new LinearLayout(this);
         importExport.setOrientation(LinearLayout.HORIZONTAL);
-        importExport.addView(button(getString(R.string.editor_import), v -> pickImport()));
-        importExport.addView(button(getString(R.string.editor_export), v -> pickExport()));
-        column.addView(importExport);
-        column.addView(body("Изменения применяются после перезапуска хоста (§12 CFG-09)."));
+        importExport.addView(secondaryAction(R.string.editor_import, v -> pickImport()));
+        importExport.addView(secondaryAction(R.string.editor_export, v -> pickExport()));
+        LinearLayout.LayoutParams importExportParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        importExportParams.topMargin = dp(4);
+        column.addView(importExport, importExportParams);
 
         // CFG-08: системное «Назад» не теряет изменения одним нажатием.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -125,6 +163,27 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
             pendingRestore = savedInstanceState.getString(ConfigDraftViewModel.STATE_DRAFT, "");
         }
         load();
+    }
+
+    private MaterialButton secondaryAction(int label, android.view.View.OnClickListener listener) {
+        MaterialButton action = new MaterialButton(this);
+        action.setText(label);
+        action.setMinHeight(dp(52));
+        action.setInsetTop(0);
+        action.setInsetBottom(0);
+        action.setCornerRadius(dp(18));
+        action.setBackgroundTintList(ColorStateList.valueOf(themeColor(
+                com.google.android.material.R.attr.colorSurface)));
+        action.setStrokeColor(ColorStateList.valueOf(themeColor(
+                com.google.android.material.R.attr.colorOutlineVariant)));
+        action.setStrokeWidth(dp(1));
+        action.setTextColor(themeColor(com.google.android.material.R.attr.colorPrimary));
+        action.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        params.setMargins(dp(4), 0, dp(4), dp(8));
+        action.setLayoutParams(params);
+        return action;
     }
 
     @Override
