@@ -82,4 +82,30 @@ public class SigningKeysTest {
                 StandardCharsets.UTF_8).trim();
         assertFalse(new String(bytes, StandardCharsets.ISO_8859_1).contains(password));
     }
+
+    @Test
+    public void importedKeystoreCanListAndLoadItsAlias() throws Exception {
+        File dir = folder.newFolder("imported");
+        Result<SigningKeys.Loaded> created = SigningKeys.loadOrCreate(
+                dir, SigningKeys.DEFAULT_ALIAS, SigningProfile.Kind.DEVELOPMENT_SELF_SIGNED);
+        assertTrue(created.errorMessage(), created.isOk());
+        char[] password = new String(Files.readAllBytes(
+                new File(dir, SigningKeys.PASSWORD_FILE_NAME).toPath()),
+                StandardCharsets.UTF_8).trim().toCharArray();
+        try {
+            Result<java.util.List<String>> aliases = SigningKeys.aliases(
+                    new File(dir, SigningKeys.KEYSTORE_FILE_NAME), password);
+            assertTrue(aliases.errorMessage(), aliases.isOk());
+            assertTrue(aliases.value().contains(SigningKeys.DEFAULT_ALIAS));
+
+            Result<SigningKeys.Loaded> loaded = SigningKeys.loadExternal(
+                    new File(dir, SigningKeys.KEYSTORE_FILE_NAME), password,
+                    SigningKeys.DEFAULT_ALIAS, password);
+            assertTrue(loaded.errorMessage(), loaded.isOk());
+            assertEquals(created.value().fingerprint, loaded.value().fingerprint);
+            assertFalse(loaded.value().certificateChain.isEmpty());
+        } finally {
+            java.util.Arrays.fill(password, '\0');
+        }
+    }
 }

@@ -41,7 +41,7 @@ public final class ApkAnalyzer {
             return Result.fail("APK_MISSING", "Файл APK недоступен: " + apk);
         }
         long size = apk.length();
-        if (size > Limits.MAX_ARCHIVE_FILE_BYTES * 8) {
+        if (size > Limits.MAX_APK_FILE_BYTES) {
             return Result.fail("APK_TOO_LARGE",
                     "APK больше допустимого для анализа размера: " + size + " байт");
         }

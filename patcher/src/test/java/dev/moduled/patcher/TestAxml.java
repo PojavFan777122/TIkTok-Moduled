@@ -43,8 +43,14 @@ final class TestAxml {
     private final List<String> strings = new ArrayList<>();
     private final Map<String, Integer> resourceIds = new LinkedHashMap<>();
     private final ByteArrayOutputStream body = new ByteArrayOutputStream();
+    private final boolean utf8StringPool;
 
     private TestAxml() {
+        this(true);
+    }
+
+    private TestAxml(boolean utf8StringPool) {
+        this.utf8StringPool = utf8StringPool;
         for (String[] entry : ATTRIBUTE_RESOURCES) {
             resourceIds.put(entry[0], Integer.decode(entry[1]));
         }
@@ -58,7 +64,22 @@ final class TestAxml {
     static byte[] manifest(String packageName, long versionCode, String versionName,
                            String applicationName, String providerAuthorities,
                            String launcherActivity, int minSdk, int targetSdk) {
-        TestAxml axml = new TestAxml();
+        return manifest(packageName, versionCode, versionName, applicationName,
+                providerAuthorities, launcherActivity, minSdk, targetSdk, true);
+    }
+
+    static byte[] manifestUtf16(String packageName, long versionCode, String versionName,
+                                String applicationName, String providerAuthorities,
+                                String launcherActivity, int minSdk, int targetSdk) {
+        return manifest(packageName, versionCode, versionName, applicationName,
+                providerAuthorities, launcherActivity, minSdk, targetSdk, false);
+    }
+
+    private static byte[] manifest(String packageName, long versionCode, String versionName,
+                                   String applicationName, String providerAuthorities,
+                                   String launcherActivity, int minSdk, int targetSdk,
+                                   boolean utf8StringPool) {
+        TestAxml axml = new TestAxml(utf8StringPool);
         // Строки пула: сначала имена атрибутов (resource map), затем остальные.
         List<String> ordered = new ArrayList<>();
         for (String[] entry : ATTRIBUTE_RESOURCES) {
@@ -240,12 +261,20 @@ final class TestAxml {
         List<byte[]> encoded = new ArrayList<>();
         int dataSize = 0;
         for (String value : strings) {
-            byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
             ByteArrayOutputStream entry = new ByteArrayOutputStream();
-            writeLength(entry, value.length());
-            writeLength(entry, bytes.length);
-            entry.write(bytes, 0, bytes.length);
-            entry.write(0);
+            if (utf8StringPool) {
+                byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+                writeLength(entry, value.length());
+                writeLength(entry, bytes.length);
+                entry.write(bytes, 0, bytes.length);
+                entry.write(0);
+            } else {
+                writeUtf16Length(entry, value.length());
+                for (int i = 0; i < value.length(); i++) {
+                    writeShort(entry, value.charAt(i));
+                }
+                writeShort(entry, 0);
+            }
             byte[] encodedString = entry.toByteArray();
             encoded.add(encodedString);
             dataSize += encodedString.length;
@@ -258,7 +287,7 @@ final class TestAxml {
         writeInt(out, stringsStart + dataSize);
         writeInt(out, strings.size());
         writeInt(out, 0);            // styleCount
-        writeInt(out, FLAG_UTF8);
+         writeInt(out, utf8StringPool ? FLAG_UTF8 : 0);
         writeInt(out, stringsStart);
         writeInt(out, 0);            // stylesStart
         int offset = 0;
@@ -278,6 +307,15 @@ final class TestAxml {
             out.write(length & 0xFF);
         } else {
             out.write(length);
+        }
+    }
+
+    private static void writeUtf16Length(ByteArrayOutputStream out, int length) {
+        if (length > 0x7FFF) {
+            writeShort(out, 0x8000 | (length >>> 16));
+            writeShort(out, length & 0xFFFF);
+        } else {
+            writeShort(out, length);
         }
     }
 

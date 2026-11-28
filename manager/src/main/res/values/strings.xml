@@ -47,6 +47,17 @@
     <string name="patcher_original_untouched">Исходный APK не изменяется (§7.1)</string>
     <string name="patcher_output_note">Готовый APK публикуется в /storage/emulated/0/tmoduled после всех проверок.</string>
     <string name="patcher_signature_note">Ключ подписи создаётся один раз и хранится во внутреннем хранилище: обновления устанавливаются без удаления приложения. Конфликт подписи показывается до установки.</string>
+    <string name="patcher_signing_title">Подпись APK</string>
+    <string name="patcher_signing_loading">Генерируется ключ подписи…</string>
+    <string name="patcher_signing_default_status">Автоматический ключ: %1$s</string>
+    <string name="patcher_signing_external_status">Свой ключ, alias %1$s: %2$s</string>
+    <string name="patcher_signing_import">Использовать свой keystore</string>
+    <string name="patcher_signing_missing">Ключ подписи ещё не готов</string>
+    <string name="patcher_keystore_password_title">Пароль keystore</string>
+    <string name="patcher_keystore_password_note">Пароль хранилища не сохраняется. Если пароль ключа такой же, оставьте второе поле пустым.</string>
+    <string name="patcher_keystore_password">Пароль хранилища</string>
+    <string name="patcher_key_password">Пароль ключа (необязательно)</string>
+    <string name="patcher_keystore_alias_title">Выберите alias ключа</string>
     <string name="patcher_copy_report">Скопировать отчёт</string>
     <string name="patcher_payload_missing">Ресурсы платформы (runtime DEX) не найдены в этом билде: патч недоступен. Это честная диагностика, а не молчаливый отказ.</string>
 

@@ -68,7 +68,7 @@ def runtimeAssetsDir = layout.buildDirectory.dir('generated/runtime-assets')
 
 tasks.register('bundleRuntimeDex') {
     group = 'build'
-    description = 'Dexes runtime+core+module-api into assets/tmoduled/runtime-classes.dex.'
+    description = 'Dexes runtime+Pine+core+module-api into the patcher payload.'
     dependsOn ':runtime:assembleRelease', ':core:jar', ':module-api:jar'
     def outDir = runtimeAssetsDir.map { it.dir('tmoduled') }
     outputs.dir(outDir)
@@ -81,6 +81,8 @@ tasks.register('bundleRuntimeDex') {
         def work = layout.buildDirectory.dir('runtime-dex-work').get().asFile
         delete work
         work.mkdirs()
+        def od = outDir.get().asFile
+        od.mkdirs()
         copy {
             from zipTree(aar)
             into work
@@ -88,8 +90,45 @@ tasks.register('bundleRuntimeDex') {
         }
         def coreJar = project(':core').tasks.named('jar').get().archiveFile.get().asFile
         def apiJar = project(':module-api').tasks.named('jar').get().archiveFile.get().asFile
-        def od = outDir.get().asFile
-        od.mkdirs()
+        // runtime's external AARs are not embedded into classes.jar. Include
+        // Pine classes in the payload DEX explicitly; otherwise the manifest
+        // Application would load, but PineHookBackend would fail with
+        // NoClassDefFoundError before the first hook.
+        def runtimeClasspath = project(':runtime').configurations
+                .getByName('releaseRuntimeClasspath')
+        def runtimeAars = runtimeClasspath.resolve().findAll { it.name.endsWith('.aar') }
+        def pineAar = runtimeAars.find { it.name == 'core-0.3.0.aar' }
+        if (pineAar == null) {
+            throw new GradleException('Pine core AAR 0.3.0 не найден в runtime classpath')
+        }
+        def dependencyJars = []
+        runtimeAars.each { runtimeAar ->
+            def dependencyDir = new File(work, 'dependencies/' + runtimeAar.name)
+            dependencyDir.mkdirs()
+            copy {
+                from zipTree(runtimeAar)
+                include 'classes.jar'
+                into dependencyDir
+                rename { runtimeAar.name + '.classes.jar' }
+            }
+            def classes = new File(dependencyDir, runtimeAar.name + '.classes.jar')
+            if (classes.isFile() && classes.length() > 0) {
+                dependencyJars << classes
+            }
+        }
+        // Pine's JNI library is renamed to the project-owned name. The runtime
+        // sets PineConfig.libLoader accordingly, while the APK still gets the
+        // normal lib/<abi>/ layout that Android extracts for System.loadLibrary.
+        copy {
+            from zipTree(pineAar)
+            include 'jni/arm64-v8a/libpine.so', 'jni/armeabi-v7a/libpine.so'
+            eachFile { details ->
+                details.path = details.path.replaceFirst(/^jni\//, 'native/')
+                        .replace('/libpine.so', '/libtmoduled-hook.so')
+            }
+            into od
+            includeEmptyDirs = false
+        }
         def d8Jar = rootProject.resolveD8Jar()
         if (d8Jar == null) {
             throw new GradleException('d8.jar не найден в build-tools SDK: задайте ANDROID_HOME')
@@ -106,9 +145,15 @@ tasks.register('bundleRuntimeDex') {
                     coreJar.absolutePath,
                     apiJar.absolutePath
             ]
+            args.addAll(dependencyJars.collect { it.absolutePath })
         }
-        if (!new File(od, 'classes.dex').isFile()) {
+        def dex = new File(od, 'classes.dex')
+        if (!dex.isFile()) {
             throw new GradleException('D8 не создал classes.dex для runtime payload')
+        }
+        def payloadDex = new File(od, 'runtime-classes.dex')
+        if (!dex.renameTo(payloadDex)) {
+            throw new GradleException('Не удалось переместить classes.dex в runtime-classes.dex')
         }
     }
 }

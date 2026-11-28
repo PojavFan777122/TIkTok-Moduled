@@ -193,12 +193,24 @@ public final class BinaryXmlWriter {
     }
 
     private static Result<String> readUtf16(ByteBuffer buffer, int position, int limit) {
-        int charCount = readLength(buffer, position, limit);
-        if (charCount < 0) {
+        if (position + 2 > limit) {
             return Result.fail("AXML_TRUNCATED", "Обрезана длина UTF-16 строки");
         }
-        int valueStart = position + ((buffer.get(position) & 0x80) != 0 ? 2 : 1);
-        if (valueStart + charCount * 2 > limit) {
+        int first = buffer.getShort(position) & 0xFFFF;
+        int charCount;
+        int valueStart;
+        if ((first & 0x8000) == 0) {
+            charCount = first;
+            valueStart = position + 2;
+        } else {
+            if (position + 4 > limit) {
+                return Result.fail("AXML_TRUNCATED", "Обрезана длинная длина UTF-16 строки");
+            }
+            charCount = ((first & 0x7FFF) << 16)
+                    | (buffer.getShort(position + 2) & 0xFFFF);
+            valueStart = position + 4;
+        }
+        if ((long) valueStart + (long) charCount * 2 > limit) {
             return Result.fail("AXML_TRUNCATED", "UTF-16 строка выходит за границы пула");
         }
         char[] chars = new char[charCount];
@@ -583,7 +595,7 @@ public final class BinaryXmlWriter {
                 body.write(bytes, 0, bytes.length);
                 body.write(0);
             } else {
-                writeLengthPrefix(body, value.length());
+                writeUtf16LengthPrefix(body, value.length());
                 for (int i = 0; i < value.length(); i++) {
                     char c = value.charAt(i);
                     body.write(c & 0xFF);
@@ -626,6 +638,15 @@ public final class BinaryXmlWriter {
             out.write(length & 0xFF);
         } else {
             out.write(length);
+        }
+    }
+
+    private static void writeUtf16LengthPrefix(ByteArrayOutputStream out, int length) {
+        if (length > 0x7FFF) {
+            writeShort(out, 0x8000 | (length >>> 16));
+            writeShort(out, length & 0xFFFF);
+        } else {
+            writeShort(out, length);
         }
     }
 

@@ -21,6 +21,8 @@ public final class PatchPlan {
     public final List<String> addedEntries;
     public final List<String> excludedEntries;
     public final List<String> keptAbis;
+    /** Имя дополнительного DEX в корне APK (classesN.dex). */
+    public final String runtimeDexEntry;
     public final boolean repatch;
     public final boolean signatureKeyReused;
     public final String signatureFingerprint;
@@ -36,6 +38,7 @@ public final class PatchPlan {
         this.addedEntries = Collections.unmodifiableList(new ArrayList<>(builder.addedEntries));
         this.excludedEntries = Collections.unmodifiableList(new ArrayList<>(builder.excludedEntries));
         this.keptAbis = Collections.unmodifiableList(new ArrayList<>(builder.keptAbis));
+        this.runtimeDexEntry = builder.runtimeDexEntry;
         this.repatch = builder.repatch;
         this.signatureKeyReused = builder.signatureKeyReused;
         this.signatureFingerprint = builder.signatureFingerprint;
@@ -66,6 +69,7 @@ public final class PatchPlan {
         sb.append("Повторный патч: ").append(repatch ? "да (вход уже изменён)" : "нет").append('\n');
         sb.append("Целевой package ID: ").append(targetPackageId).append('\n');
         sb.append("Сохраняемые ABI: ").append(keptAbis.isEmpty() ? "(все)" : keptAbis).append('\n');
+        sb.append("Runtime DEX: ").append(runtimeDexEntry).append('\n');
         if (!excludedEntries.isEmpty()) {
             sb.append("Исключаемые записи (").append(excludedEntries.size()).append("): ");
             int shown = Math.min(excludedEntries.size(), 8);
@@ -107,6 +111,7 @@ public final class PatchPlan {
         private final List<String> addedEntries = new ArrayList<>();
         private final List<String> excludedEntries = new ArrayList<>();
         private final List<String> keptAbis = new ArrayList<>();
+        private String runtimeDexEntry;
         private boolean repatch;
         private boolean signatureKeyReused;
         private String signatureFingerprint;
@@ -129,6 +134,7 @@ public final class PatchPlan {
         public Builder addEntry(String value) { this.addedEntries.add(value); return this; }
         public Builder excludeEntry(String value) { this.excludedEntries.add(value); return this; }
         public Builder addKeptAbi(String value) { this.keptAbis.add(value); return this; }
+        public Builder runtimeDexEntry(String value) { this.runtimeDexEntry = value; return this; }
         public Builder repatch(boolean value) { this.repatch = value; return this; }
         public Builder signatureKeyReused(boolean value) { this.signatureKeyReused = value; return this; }
         public Builder signatureFingerprint(String value) { this.signatureFingerprint = value; return this; }

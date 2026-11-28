@@ -18,8 +18,14 @@ import java.util.Map;
  */
 public final class RuntimePayload {
 
-    /** Путь DEX внутри APK. */
+    /**
+     * Старый путь источника payload в менеджере. В итоговый APK runtime DEX
+     * должен попадать как classesN.dex; Android не загружает Application-классы
+     * из assets.
+     */
     public static final String ENTRY_DEX = "assets/tmoduled/runtime-classes.dex";
+    public static final String ENTRY_DEX_PREFIX = "classes";
+    public static final String ENTRY_DEX_SUFFIX = ".dex";
     /** Метаданные адаптера: версия хоста, ABI, точка запуска (PAT-01). */
     public static final String ENTRY_ADAPTER = "assets/tmoduled/adapter.json";
     /** Маркер платформы: по нему распознаётся повторный патч (PAT-11). */
@@ -72,9 +78,14 @@ public final class RuntimePayload {
 
     /** Записи, которые будут добавлены в APK, в порядке имён (детерминизм PAT-06). */
     public List<String> entryNames(List<String> keptAbis) {
+        return entryNames(keptAbis, ENTRY_DEX);
+    }
+
+    /** Записи payload для конкретного classesN.dex в целевом APK. */
+    public List<String> entryNames(List<String> keptAbis, String runtimeDexEntry) {
         List<String> names = new ArrayList<>();
         names.add(ENTRY_ADAPTER);
-        names.add(ENTRY_DEX);
+        names.add(runtimeDexEntry);
         names.add(ENTRY_MARKER);
         for (String abi : keptAbis) {
             File library = nativeLibraries.get(abi);

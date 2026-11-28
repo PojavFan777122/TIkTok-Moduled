@@ -22,6 +22,10 @@ import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.util.Date;
 import java.util.EnumSet;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.List;
 import java.util.Set;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
@@ -61,13 +65,16 @@ public final class SigningKeys {
     public static final class Loaded {
         public final PrivateKey privateKey;
         public final X509Certificate certificate;
+        public final List<X509Certificate> certificateChain;
         public final String fingerprint;
         public final String alias;
 
-        Loaded(PrivateKey privateKey, X509Certificate certificate, String fingerprint,
-               String alias) {
+        Loaded(PrivateKey privateKey, X509Certificate certificate,
+               List<X509Certificate> certificateChain, String fingerprint, String alias) {
             this.privateKey = privateKey;
             this.certificate = certificate;
+            this.certificateChain = Collections.unmodifiableList(
+                    new ArrayList<>(certificateChain));
             this.fingerprint = fingerprint;
             this.alias = alias;
         }
@@ -110,21 +117,114 @@ public final class SigningKeys {
                             + "Создайте новый ключ (установка потребует удаления приложения).");
         }
         char[] password = readPassword(passwordFile);
-        KeyStore keyStore = KeyStore.getInstance(KEYSTORE_TYPE);
-        try (InputStream in = new FileInputStream(keystoreFile)) {
-            keyStore.load(in, password);
+        try {
+            KeyStore keyStore = loadKeyStore(keystoreFile, password);
+            return loadedKey(keyStore, alias, password);
+        } finally {
+            java.util.Arrays.fill(password, '\0');
         }
-        if (!keyStore.containsAlias(alias)) {
+    }
+
+    /**
+     * Lists private-key aliases in an imported JKS or PKCS#12 keystore.
+     * Passwords are supplied by the caller and are never persisted here.
+     */
+    public static Result<List<String>> aliases(File keystoreFile, char[] storePassword) {
+        if (keystoreFile == null || !keystoreFile.isFile()) {
+            return Result.fail("SIGNING_STORE_MISSING", "Файл хранилища ключа недоступен");
+        }
+        if (storePassword == null) {
+            return Result.fail("SIGNING_PASSWORD_MISSING", "Не задан пароль хранилища ключей");
+        }
+        try {
+            KeyStore keyStore = loadKeyStore(keystoreFile, storePassword);
+            List<String> aliases = new ArrayList<>();
+            Enumeration<String> names = keyStore.aliases();
+            while (names.hasMoreElements()) {
+                String name = names.nextElement();
+                if (keyStore.isKeyEntry(name) && keyStore.getCertificate(name) != null) {
+                    aliases.add(name);
+                }
+            }
+            Collections.sort(aliases, String.CASE_INSENSITIVE_ORDER);
+            if (aliases.isEmpty()) {
+                return Result.fail("SIGNING_NO_KEYS",
+                        "В хранилище нет алиасов с закрытым ключом и сертификатом");
+            }
+            return Result.ok(Collections.unmodifiableList(aliases));
+        } catch (Exception e) {
+            return Result.fail("SIGNING_STORE_INVALID", "Не удалось открыть хранилище ключей: "
+                    + e.getClass().getSimpleName() + " " + safeMessage(e));
+        }
+    }
+
+    /** Loads a private key from an imported JKS or PKCS#12 keystore. */
+    public static Result<Loaded> loadExternal(File keystoreFile, char[] storePassword,
+                                              String alias, char[] keyPassword) {
+        if (keystoreFile == null || !keystoreFile.isFile()) {
+            return Result.fail("SIGNING_STORE_MISSING", "Файл хранилища ключа недоступен");
+        }
+        if (storePassword == null || keyPassword == null) {
+            return Result.fail("SIGNING_PASSWORD_MISSING", "Не задан пароль хранилища или ключа");
+        }
+        if (alias == null || alias.trim().isEmpty()) {
+            return Result.fail("SIGNING_ALIAS_MISSING", "Не выбран алиас ключа подписи");
+        }
+        try {
+            KeyStore keyStore = loadKeyStore(keystoreFile, storePassword);
+            return loadedKey(keyStore, alias, keyPassword);
+        } catch (Exception e) {
+            return Result.fail("SIGNING_STORE_INVALID", "Не удалось открыть хранилище ключей: "
+                    + e.getClass().getSimpleName() + " " + safeMessage(e));
+        }
+    }
+
+    private static KeyStore loadKeyStore(File file, char[] password) throws Exception {
+        Exception last = null;
+        // Most Android signing keys are JKS or PKCS#12. Try both because the
+        // extension is not reliable and providers differ across Java/Android.
+        for (String type : new String[] {KEYSTORE_TYPE, "JKS"}) {
+            try {
+                KeyStore keyStore = KeyStore.getInstance(type);
+                try (InputStream in = new FileInputStream(file)) {
+                    keyStore.load(in, password);
+                }
+                return keyStore;
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        throw last != null ? last : new IOException("Unsupported keystore format");
+    }
+
+    private static Result<Loaded> loadedKey(KeyStore keyStore, String alias,
+                                            char[] keyPassword) throws Exception {
+        if (!keyStore.containsAlias(alias) || !keyStore.isKeyEntry(alias)) {
             return Result.fail("SIGNING_ALIAS_MISSING",
-                    "В хранилище нет алиаса " + alias);
+                    "В хранилище нет алиаса закрытого ключа " + alias);
         }
-        PrivateKey privateKey = (PrivateKey) keyStore.getKey(alias, password);
+        java.security.Key key = keyStore.getKey(alias, keyPassword);
         Certificate certificate = keyStore.getCertificate(alias);
-        if (privateKey == null || certificate == null) {
-            return Result.fail("SIGNING_INCOMPLETE", "Ключ или сертификат повреждены");
+        if (!(key instanceof PrivateKey) || !(certificate instanceof X509Certificate)) {
+            return Result.fail("SIGNING_INCOMPLETE", "Закрытый ключ или X.509 сертификат отсутствует");
         }
-        return Result.ok(new Loaded(privateKey, (X509Certificate) certificate,
-                fingerprintOf((X509Certificate) certificate), alias));
+        List<X509Certificate> chain = new ArrayList<>();
+        Certificate[] certificateChain = keyStore.getCertificateChain(alias);
+        if (certificateChain != null) {
+            for (Certificate item : certificateChain) {
+                if (!(item instanceof X509Certificate)) {
+                    return Result.fail("SIGNING_INCOMPLETE",
+                            "Цепочка сертификатов не является X.509");
+                }
+                chain.add((X509Certificate) item);
+            }
+        }
+        if (chain.isEmpty()) {
+            chain.add((X509Certificate) certificate);
+        }
+        X509Certificate leaf = (X509Certificate) certificate;
+        return Result.ok(new Loaded((PrivateKey) key, leaf, chain,
+                fingerprintOf(leaf), alias));
     }
 
     private static Result<Loaded> create(File keystoreFile, File passwordFile, String alias)
@@ -174,6 +274,7 @@ public final class SigningKeys {
         restrict(keystoreFile);
         restrict(passwordFile);
         return Result.ok(new Loaded(pair.getPrivate(), certificate,
+                Collections.singletonList(certificate),
                 fingerprintOf(certificate), alias));
     }
 

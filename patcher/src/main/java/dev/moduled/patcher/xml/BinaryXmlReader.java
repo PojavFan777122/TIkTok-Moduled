@@ -266,13 +266,17 @@ public final class BinaryXmlReader {
     }
 
     private static Result<String> readUtf16String(ByteBuffer buffer, int position, int limit) {
-        LengthField length = readLengthField(buffer, position, limit);
+        // UTF-16 string-pool lengths are 16-bit units, unlike UTF-8 lengths
+        // which use one/two bytes. For long strings the high bit means that a
+        // second 16-bit word follows. Treating the first byte as a UTF-8 field
+        // turns e.g. 0x01fb (507) into 31489 and rejects valid manifests.
+        LengthField length = readUtf16LengthField(buffer, position, limit);
         if (length.value < 0) {
             return Result.fail("AXML_TRUNCATED", "Обрезана длина UTF-16 строки");
         }
         int charCount = length.value;
         int cursor = length.consumed;
-        if (cursor + charCount * 2 > limit) {
+        if ((long) cursor + (long) charCount * 2 > limit) {
             return Result.fail("AXML_TRUNCATED", "UTF-16 строка выходит за границы пула");
         }
         char[] chars = new char[charCount];
@@ -280,6 +284,22 @@ public final class BinaryXmlReader {
             chars[i] = buffer.getChar(cursor + i * 2);
         }
         return Result.ok(new String(chars));
+    }
+
+    private static LengthField readUtf16LengthField(ByteBuffer buffer, int position, int limit) {
+        if (position + 2 > limit) {
+            return new LengthField(-1, position);
+        }
+        int first = buffer.getShort(position) & 0xFFFF;
+        if ((first & 0x8000) == 0) {
+            return new LengthField(first, position + 2);
+        }
+        if (position + 4 > limit) {
+            return new LengthField(-1, position);
+        }
+        int second = buffer.getShort(position + 2) & 0xFFFF;
+        int value = ((first & 0x7FFF) << 16) | second;
+        return new LengthField(value, position + 4);
     }
 
     private static final class LengthField {

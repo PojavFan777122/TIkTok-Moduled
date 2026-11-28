@@ -175,7 +175,8 @@ public class PatcherEngineTest {
         assertTrue(plan.excludedEntries.contains("lib/armeabi-v7a/libhost.so"));
         assertTrue(plan.excludedEntries.contains("lib/x86_64/libhost.so"));
         assertFalse(plan.excludedEntries.contains("lib/arm64-v8a/libhost.so"));
-        assertTrue(plan.addedEntries.contains(RuntimePayload.ENTRY_DEX));
+        assertEquals("classes3.dex", plan.runtimeDexEntry);
+        assertTrue(plan.addedEntries.contains(plan.runtimeDexEntry));
         assertTrue(plan.addedEntries.contains(RuntimePayload.ENTRY_ADAPTER));
         assertTrue(plan.addedEntries.contains("lib/arm64-v8a/libtmoduled-hook.so"));
         assertFalse(plan.addedEntries.contains("lib/armeabi-v7a/libtmoduled-hook.so"));
@@ -266,7 +267,8 @@ public class PatcherEngineTest {
             }
         }
         // Записи платформы добавлены, лишние ABI и старая подпись исключены.
-        assertTrue(entries.contains(RuntimePayload.ENTRY_DEX));
+        assertTrue(entries.contains(planned.value().runtimeDexEntry));
+        assertFalse(entries.contains(RuntimePayload.ENTRY_DEX));
         assertTrue(entries.contains(RuntimePayload.ENTRY_ADAPTER));
         assertTrue(entries.contains(RuntimePayload.ENTRY_MARKER));
         assertTrue(entries.contains("lib/arm64-v8a/libtmoduled-hook.so"));
@@ -341,6 +343,7 @@ public class PatcherEngineTest {
             assertTrue(json.contains("\"targetPackage\":\"" + PACKAGE + '"'));
             assertTrue(json.contains("\"originalApplication\":\"" + APP_CLASS + '"'));
             assertTrue(json.contains("\"adapterName\":\"tiktok-generic\""));
+            assertTrue(json.contains("\"runtimeDexEntry\":\"classes3.dex\""));
             assertTrue(json.contains("\"supported\":true"));
         }
         // Отчёт не содержит секретов: ни пароля, ни приватного ключа.
@@ -387,7 +390,7 @@ public class PatcherEngineTest {
             int dexCount = 0;
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
-                if (RuntimePayload.ENTRY_DEX.equals(entries.nextElement().getName())) {
+                if (second.value().runtimeDexEntry.equals(entries.nextElement().getName())) {
                     dexCount++;
                 }
             }

@@ -147,14 +147,10 @@ public final class RuntimeApplication extends Application {
     }
 
     private HookBackend loadHookBackend() {
-        // Native hook backend (перехват ART через libtmoduled-hook.so) в первую
-        // поставку не входит (§27, ADR-0001): имитировать его загрузку нельзя.
-        // Перехват честно сообщается как недоступный; модули видят это через
-        // hooks().isAvailable() и диагностику (RUN-02). Кооперативный
-        // RegistryHookBackend существует для JVM-тестов контракта, но в реальном
-        // хосте он ничего не перехватывает, поэтому здесь не используется.
-        return new UnavailableHookBackend(
-                "native hook backend не реализован в этой поставке (§27)");
+        // PineHookBackend выполняет реальный ART hook. Он сам проверяет ABI,
+        // версию Android и загрузку native payload; при несовместимости модуль
+        // получает явный отказ через HookApi, а запуск TikTok не прерывается.
+        return new PineHookBackend();
     }
 
     private boolean isMainProcess() {

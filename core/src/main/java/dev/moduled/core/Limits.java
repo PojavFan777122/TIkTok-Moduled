@@ -14,6 +14,9 @@ public final class Limits {
     /** ZIP-модуль: 64 MiB (размер файла архива). */
     public static final long MAX_ARCHIVE_FILE_BYTES = 64L * 1024 * 1024;
 
+    /** APK-хост: 512 MiB для анализа и для готового подписанного файла. */
+    public static final long MAX_APK_FILE_BYTES = 8L * MAX_ARCHIVE_FILE_BYTES;
+
     /** Один DEX: 64 MiB распакованных байт. */
     public static final long MAX_DEX_BYTES = 64L * 1024 * 1024;
 

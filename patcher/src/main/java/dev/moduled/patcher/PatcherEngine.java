@@ -44,7 +44,7 @@ import java.util.zip.ZipOutputStream;
  */
 public final class PatcherEngine {
 
-    /** Имя записи runtime DEX в патченном APK (PAT-05). */
+    /** Префикс записи runtime DEX в патченном APK (PAT-05). */
     public static final String ENTRY_RUNTIME_DEX = RuntimePayload.ENTRY_DEX;
     public static final String ENTRY_ADAPTER_JSON = RuntimePayload.ENTRY_ADAPTER;
 
@@ -139,11 +139,18 @@ public final class PatcherEngine {
                     + ": перехват методов будет недоступен, модули без хуков работают");
         }
 
+        // Runtime должен быть настоящим APK DEX, а не asset: Application и Pine
+        // должны быть видимы базовому PathClassLoader до onCreate(). Для APK с
+        // classes.dex/classes2.dex/... выбираем следующий номер; при повторном
+        // патче заменяем имя, записанное в adapter.json.
+        List<String> originalEntries = entryNamesOf(apk);
+        String runtimeDexEntry = runtimeDexEntry(apk, originalEntries);
+        plan.runtimeDexEntry(runtimeDexEntry);
+
         // Конфликты записей (PAT-06) — детерминированно, по имени. При повторном
         // патче (PAT-11) собственные записи платформы заменяются новой версией,
         // а не переименовываются: иначе в ZIP появились бы дубли.
-        List<String> originalEntries = entryNamesOf(apk);
-        List<String> addedEntries = payload.entryNames(keep);
+        List<String> addedEntries = payload.entryNames(keep, runtimeDexEntry);
         List<String> replacedEntries = new ArrayList<>();
         List<String> freshEntries = new ArrayList<>();
         for (String entry : addedEntries) {
@@ -217,6 +224,18 @@ public final class PatcherEngine {
     public Result<PatchOutcome> patch(PatchPlan plan, File apk, File keyDirectory,
                                       String keyAlias, String outputName,
                                       File outputDirectory) {
+        return patchInternal(plan, apk, keyDirectory, keyAlias, null, outputName, outputDirectory);
+    }
+
+    /** Signs the patched APK with a key already unlocked by the caller. */
+    public Result<PatchOutcome> patch(PatchPlan plan, File apk, SigningKeys.Loaded signingKey,
+                                      String outputName, File outputDirectory) {
+        return patchInternal(plan, apk, null, null, signingKey, outputName, outputDirectory);
+    }
+
+    private Result<PatchOutcome> patchInternal(PatchPlan plan, File apk, File keyDirectory,
+                                               String keyAlias, SigningKeys.Loaded suppliedKey,
+                                               String outputName, File outputDirectory) {
         PatchOutcome.Builder outcome = PatchOutcome.builder()
                 .packageId(plan.targetPackageId)
                 .repatch(plan.repatch)
@@ -269,8 +288,10 @@ public final class PatcherEngine {
                 }
             }
 
-            Result<SigningKeys.Loaded> key = SigningKeys.loadOrCreate(
-                    keyDirectory, keyAlias, SigningProfile.Kind.DEVELOPMENT_SELF_SIGNED);
+            Result<SigningKeys.Loaded> key = suppliedKey != null
+                    ? Result.ok(suppliedKey)
+                    : SigningKeys.loadOrCreate(
+                            keyDirectory, keyAlias, SigningProfile.Kind.DEVELOPMENT_SELF_SIGNED);
             if (!key.isOk()) {
                 return Result.fail(key.errorCode(), key.errorMessage());
             }
@@ -341,6 +362,7 @@ public final class PatcherEngine {
         adapter.put("originalApplication", plan.analysis.applicationName);
         adapter.put("entryPoint", plan.entryPoint != null
                 ? plan.entryPoint.runtimeClassName : ManifestEditor.RUNTIME_APPLICATION);
+        adapter.put("runtimeDexEntry", plan.runtimeDexEntry);
         adapter.put("repatch", plan.repatch);
         return dev.moduled.core.JsonWriter.writeValue(adapter)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -366,7 +388,9 @@ public final class PatcherEngine {
                 if (excluded.contains(name)) {
                     continue;
                 }
-                if (plan.addedEntries.contains(name)) {
+                if (plan.addedEntries.contains(name)
+                        || (RuntimePayload.ENTRY_DEX.equals(name)
+                        && !RuntimePayload.ENTRY_DEX.equals(plan.runtimeDexEntry))) {
                     // Запись платформы заменяется новой версией (PAT-11).
                     continue;
                 }
@@ -397,11 +421,11 @@ public final class PatcherEngine {
                 out.closeEntry();
             }
             // Записи платформы добавляются в отсортированном порядке (PAT-06).
-            List<String> added = payload.entryNames(keptAbis);
+            List<String> added = payload.entryNames(keptAbis, plan.runtimeDexEntry);
             Collections.sort(added);
             for (String entryName : added) {
                 File file = payloadFile(entryName);
-                boolean generated = ENTRY_ADAPTER_JSON.equals(entryName)
+                    boolean generated = ENTRY_ADAPTER_JSON.equals(entryName)
                         || RuntimePayload.ENTRY_MARKER.equals(entryName);
                 if (!generated && (file == null || !file.isFile())) {
                     return Result.fail("PAYLOAD_MISSING",
@@ -443,7 +467,7 @@ public final class PatcherEngine {
      * генерируется патчером, поэтому файл не требуется.
      */
     private File payloadFile(String entryName) {
-        if (ENTRY_RUNTIME_DEX.equals(entryName)) {
+        if (entryName != null && entryName.matches("classes(?:[2-9][0-9]*|1)?\\.dex")) {
             return payload.dexFile;
         }
         if (ENTRY_ADAPTER_JSON.equals(entryName) || RuntimePayload.ENTRY_MARKER.equals(entryName)) {
@@ -460,7 +484,7 @@ public final class PatcherEngine {
         try {
             ApkSigner.SignerConfig signerConfig = new ApkSigner.SignerConfig.Builder(
                     key.alias, key.privateKey,
-                    Arrays.<X509Certificate>asList(key.certificate))
+                    key.certificateChain)
                     .build();
             ApkSigner signer = new ApkSigner.Builder(Collections.singletonList(signerConfig))
                     .setInputApk(input)
@@ -584,7 +608,7 @@ public final class PatcherEngine {
         } catch (IOException e) {
             return Result.fail("VERIFY_IO", "Проверка патченного APK не удалась: " + e.getMessage());
         }
-        if (signed.length() > Limits.MAX_DOWNLOAD_BYTES * 4) {
+        if (signed.length() > Limits.MAX_APK_FILE_BYTES) {
             return Result.fail("VERIFY_TOO_LARGE",
                     "Патченный APK больше допустимого размера: " + signed.length());
         }
@@ -609,6 +633,67 @@ public final class PatcherEngine {
             return names;
         }
         return names;
+    }
+
+    /**
+     * Выбирает имя runtime DEX. При повторном патче берём имя из собственного
+     * adapter.json, чтобы не оставлять старую копию runtime в APK. Для старых
+     * артефактов без этого поля выбирается следующий свободный classesN.dex.
+     */
+    private static String runtimeDexEntry(File apk, List<String> entries) {
+        String recorded = recordedRuntimeDexEntry(apk);
+        if (recorded != null && entries.contains(recorded)) {
+            return recorded;
+        }
+        int max = 0;
+        for (String entry : entries) {
+            if (!entry.startsWith(RuntimePayload.ENTRY_DEX_PREFIX)
+                    || !entry.endsWith(RuntimePayload.ENTRY_DEX_SUFFIX)) {
+                continue;
+            }
+            String number = entry.substring(RuntimePayload.ENTRY_DEX_PREFIX.length(),
+                    entry.length() - RuntimePayload.ENTRY_DEX_SUFFIX.length());
+            if (number.isEmpty()) {
+                max = Math.max(max, 1);
+            } else {
+                try {
+                    max = Math.max(max, Integer.parseInt(number));
+                } catch (NumberFormatException ignored) {
+                    // Не-Dex запись с похожим именем не влияет на выбор.
+                }
+            }
+        }
+        int next = max + 1;
+        return next == 1 ? "classes.dex" : "classes" + next + ".dex";
+    }
+
+    private static String recordedRuntimeDexEntry(File apk) {
+        try (ZipFile zip = new ZipFile(apk)) {
+            ZipEntry adapter = zip.getEntry(RuntimePayload.ENTRY_ADAPTER);
+            if (adapter == null) {
+                return null;
+            }
+            Result<byte[]> bytes = readEntry(zip, adapter, Limits.MAX_DESCRIPTOR_BYTES);
+            if (!bytes.isOk()) {
+                return null;
+            }
+            String json = new String(bytes.value(), java.nio.charset.StandardCharsets.UTF_8);
+            String marker = "\"runtimeDexEntry\"";
+            int key = json.indexOf(marker);
+            if (key < 0) {
+                return null;
+            }
+            int colon = json.indexOf(':', key + marker.length());
+            int quote = colon < 0 ? -1 : json.indexOf('\"', colon + 1);
+            int end = quote < 0 ? -1 : json.indexOf('\"', quote + 1);
+            if (quote < 0 || end <= quote) {
+                return null;
+            }
+            String value = json.substring(quote + 1, end);
+            return value.matches("classes(?:[2-9][0-9]*|1)?\\.dex") ? value : null;
+        } catch (IOException ignored) {
+            return null;
+        }
     }
 
     private static Result<byte[]> readManifest(File apk) {

@@ -6,10 +6,14 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.OpenableColumns;
+import android.text.InputType;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputLayout;
 import dev.moduled.core.Hashing;
 import dev.moduled.core.Result;
 import dev.moduled.manager.AppExecutors;
@@ -31,7 +35,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -45,6 +51,7 @@ import java.util.List;
 public final class PatcherActivity extends BaseScreenActivity {
 
     private static final int REQUEST_PICK_APK = 4101;
+    private static final int REQUEST_PICK_KEYSTORE = 4102;
 
     private LinearLayout column;
     private CheckBox abiArm64;
@@ -52,11 +59,15 @@ public final class PatcherActivity extends BaseScreenActivity {
     private CheckBox abiX86_64;
     private MaterialButton planButton;
     private MaterialButton patchButton;
+    private android.widget.TextView signingStatus;
 
     private File selectedApk;
     private ApkAnalysis analysis;
     private PatchPlan plan;
     private File payloadDex;
+    private File payloadNativeRoot;
+    private SigningKeys.Loaded signingKey;
+    private int signingGeneration;
 
     @Override
     protected void onCreateScreen(Bundle savedInstanceState) {
@@ -64,7 +75,11 @@ public final class PatcherActivity extends BaseScreenActivity {
         column = scrollContent();
 
         column.addView(body(getString(R.string.patcher_original_untouched)));
+        column.addView(title(getString(R.string.patcher_signing_title)));
+        signingStatus = body(getString(R.string.patcher_signing_loading));
+        column.addView(signingStatus);
         column.addView(body(getString(R.string.patcher_signature_note)));
+        column.addView(button(getString(R.string.patcher_signing_import), v -> pickSigningKeystore()));
         column.addView(button(getString(R.string.patcher_pick_apk), v -> pickApk()));
 
         column.addView(title(getString(R.string.patcher_abi_title)));
@@ -85,6 +100,7 @@ public final class PatcherActivity extends BaseScreenActivity {
 
         column.addView(body(getString(R.string.patcher_output_note)));
 
+        initializeDefaultSigningKey();
         AppExecutors.get().background(this::preparePayload);
     }
 
@@ -105,17 +121,20 @@ public final class PatcherActivity extends BaseScreenActivity {
     private void preparePayload() {
         File dir = new File(app().storageRoot(), "payload");
         File dex = new File(dir, "runtime-classes.dex");
-        boolean ok = dex.isFile() && dex.length() > 0;
-        if (!ok) {
-            ok = copyAsset("tmoduled/runtime-classes.dex", dex);
-        }
+        // Replace the cached payload on each manager launch so application
+        // upgrades cannot keep an old runtime/native ABI pair in private files.
+        boolean ok = copyAsset("tmoduled/runtime-classes.dex", dex);
+        File nativeRoot = new File(dir, "native");
+        copyAsset("tmoduled/native/arm64-v8a/libtmoduled-hook.so",
+                new File(nativeRoot, "arm64-v8a/libtmoduled-hook.so"));
+        copyAsset("tmoduled/native/armeabi-v7a/libtmoduled-hook.so",
+                new File(nativeRoot, "armeabi-v7a/libtmoduled-hook.so"));
         boolean ready = ok;
         AppExecutors.get().main(() -> {
             if (ready) {
                 payloadDex = dex;
-                if (selectedApk != null) {
-                    planButton.setEnabled(true);
-                }
+                payloadNativeRoot = nativeRoot;
+                updatePlanButton();
             } else {
                 planButton.setEnabled(false);
                 patchButton.setEnabled(false);
@@ -162,6 +181,14 @@ public final class PatcherActivity extends BaseScreenActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_PICK_KEYSTORE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                importSigningKeystore(data.getData());
+            } else if (signingKey == null) {
+                initializeDefaultSigningKey();
+            }
+            return;
+        }
         if (requestCode != REQUEST_PICK_APK || resultCode != RESULT_OK || data == null) {
             return;
         }
@@ -197,7 +224,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                 analysis = analyzed.value();
                 plan = null;
                 patchButton.setEnabled(false);
-                planButton.setEnabled(payloadDex != null);
+                updatePlanButton();
                 column.addView(title(displayName != null ? displayName : copy.getName()));
                 column.addView(mono(analysis.toReportText()));
             });
@@ -263,7 +290,8 @@ public final class PatcherActivity extends BaseScreenActivity {
     }
 
     private void buildPlan() {
-        if (selectedApk == null || payloadDex == null) {
+        SigningKeys.Loaded selectedSigningKey = signingKey;
+        if (selectedApk == null || payloadDex == null || selectedSigningKey == null) {
             return;
         }
         List<Integer> abis = selectedAbis();
@@ -275,17 +303,8 @@ public final class PatcherActivity extends BaseScreenActivity {
         AppExecutors.get().background(() -> {
             PatcherEngine engine = new PatcherEngine(payload(),
                     new File(app().storageRoot(), "patcher-work"));
-            File keyDir = new File(app().storageRoot(), "keys");
-            Result<SigningKeys.Loaded> key = SigningKeys.loadOrCreate(
-                    keyDir, SigningKeys.DEFAULT_ALIAS, SigningProfile.Kind.DEVELOPMENT_SELF_SIGNED);
-            if (!key.isOk()) {
-                AppExecutors.get().main(() -> Dialogs.showError(this,
-                        getString(R.string.patcher_failed),
-                        key.errorCode() + ": " + key.errorMessage()));
-                return;
-            }
             Result<PatchPlan> planned = engine.plan(selectedApk, profileFor(analysis), abis,
-                    null, key.value().fingerprint, null);
+                    null, selectedSigningKey.fingerprint, null);
             AppExecutors.get().main(() -> {
                 if (!planned.isOk()) {
                     Dialogs.showError(this, getString(R.string.patcher_failed),
@@ -303,11 +322,21 @@ public final class PatcherActivity extends BaseScreenActivity {
     }
 
     private RuntimePayload payload() {
-        return RuntimePayload.builder()
+        RuntimePayload.Builder builder = RuntimePayload.builder()
                 .dex(payloadDex)
                 .runtimeVersion(dev.moduled.manager.TModulesApplication.VERSION)
-                .adapterName("tiktok-generic")
-                .build();
+                .adapterName("tiktok-generic");
+        if (payloadNativeRoot != null) {
+            File arm64 = new File(payloadNativeRoot, "arm64-v8a/libtmoduled-hook.so");
+            File armV7 = new File(payloadNativeRoot, "armeabi-v7a/libtmoduled-hook.so");
+            if (arm64.isFile()) {
+                builder.nativeLibrary("arm64-v8a", arm64);
+            }
+            if (armV7.isFile()) {
+                builder.nativeLibrary("armeabi-v7a", armV7);
+            }
+        }
+        return builder.build();
     }
 
     private void confirmAndPatch() {
@@ -324,18 +353,23 @@ public final class PatcherActivity extends BaseScreenActivity {
     }
 
     private void runPatch() {
+        SigningKeys.Loaded selectedSigningKey = signingKey;
+        if (selectedSigningKey == null) {
+            Dialogs.showError(this, getString(R.string.patcher_failed),
+                    getString(R.string.patcher_signing_missing));
+            return;
+        }
         patchButton.setEnabled(false);
         planButton.setEnabled(false);
         column.addView(body(getString(R.string.patcher_running)));
         AppExecutors.get().background(() -> {
             PatcherEngine engine = new PatcherEngine(payload(),
                     new File(app().storageRoot(), "patcher-work"));
-            File keyDir = new File(app().storageRoot(), "keys");
             File publicDir = publicOutputDir();
             String outputName = analysis.packageId + "-tmoduled-v"
                     + analysis.versionName + ".apk";
-            Result<PatchOutcome> patched = engine.patch(plan, selectedApk, keyDir,
-                    SigningKeys.DEFAULT_ALIAS, outputName, publicDir);
+            Result<PatchOutcome> patched = engine.patch(plan, selectedApk, selectedSigningKey,
+                    outputName, publicDir);
             AppExecutors.get().main(() -> {
                 planButton.setEnabled(true);
                 if (!patched.isOk()) {
@@ -358,6 +392,196 @@ public final class PatcherActivity extends BaseScreenActivity {
                     return;
                 }
                 offerBundledRegionModule();
+            });
+        });
+    }
+
+    /** Creates the persistent first-run key, or loads the existing default key. */
+    private void initializeDefaultSigningKey() {
+        final int generation = signingGeneration;
+        AppExecutors.get().background(() -> {
+            File keyDir = new File(app().storageRoot(), "keys");
+            Result<SigningKeys.Loaded> result = SigningKeys.loadOrCreate(
+                    keyDir, SigningKeys.DEFAULT_ALIAS,
+                    SigningProfile.Kind.DEVELOPMENT_SELF_SIGNED);
+            AppExecutors.get().main(() -> {
+                if (generation != signingGeneration || signingKey != null) {
+                    return;
+                }
+                if (!result.isOk()) {
+                    signingStatus.setText(result.errorCode() + ": " + result.errorMessage());
+                    updatePlanButton();
+                    Dialogs.showError(this, getString(R.string.patcher_failed),
+                            result.errorCode() + ": " + result.errorMessage());
+                    return;
+                }
+                signingKey = result.value();
+                signingStatus.setText(getString(R.string.patcher_signing_default_status,
+                        signingKey.fingerprint));
+                patchButton.setEnabled(false);
+                updatePlanButton();
+            });
+        });
+    }
+
+    private void updatePlanButton() {
+        if (planButton != null) {
+            planButton.setEnabled(payloadDex != null && selectedApk != null && signingKey != null);
+        }
+    }
+
+    private void pickSigningKeystore() {
+        signingGeneration++;
+        signingKey = null;
+        plan = null;
+        if (signingStatus != null) {
+            signingStatus.setText(R.string.patcher_signing_loading);
+        }
+        if (patchButton != null) {
+            patchButton.setEnabled(false);
+        }
+        updatePlanButton();
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_PICK_KEYSTORE);
+        } catch (android.content.ActivityNotFoundException e) {
+            Dialogs.showError(this, getString(R.string.state_error), e.getMessage());
+        }
+    }
+
+    private void importSigningKeystore(Uri uri) {
+        final int generation = signingGeneration;
+        AppExecutors.get().background(() -> {
+            File keyDir = new File(app().storageRoot(), "keys");
+            File target = new File(keyDir, "imported-signing-keystore");
+            File temporary = new File(keyDir, "imported-signing-keystore.tmp");
+            try {
+                if (!keyDir.isDirectory() && !keyDir.mkdirs()) {
+                    throw new IOException("Не удалось создать внутренний каталог ключей");
+                }
+                copyUri(uri, temporary);
+                if (target.isFile() && !target.delete()) {
+                    throw new IOException("Не удалось заменить ранее импортированный keystore");
+                }
+                if (!temporary.renameTo(target)) {
+                    throw new IOException("Не удалось сохранить keystore во внутреннем хранилище");
+                }
+                AppExecutors.get().main(() -> promptKeystorePasswords(target, generation));
+            } catch (IOException e) {
+                //noinspection ResultOfMethodCallIgnored
+                temporary.delete();
+                AppExecutors.get().main(() -> Dialogs.showError(this,
+                        getString(R.string.patcher_failed), e.getMessage()));
+            }
+        });
+    }
+
+    private void promptKeystorePasswords(File keystore, int generation) {
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        int horizontal = dp(24);
+        fields.setPadding(horizontal, dp(8), horizontal, 0);
+        EditText storePassword = passwordField(fields,
+                R.string.patcher_keystore_password, R.string.patcher_keystore_password);
+        EditText keyPassword = passwordField(fields,
+                R.string.patcher_key_password, R.string.patcher_key_password);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.patcher_keystore_password_title)
+                .setMessage(R.string.patcher_keystore_password_note)
+                .setView(fields)
+                .setNegativeButton(R.string.action_cancel, (dialog, which) -> { })
+                .setPositiveButton(R.string.action_ok, (dialog, which) -> {
+                    char[] storeChars = storePassword.getText().toString().toCharArray();
+                    char[] keyChars = keyPassword.getText().length() == 0
+                            ? storeChars.clone() : keyPassword.getText().toString().toCharArray();
+                    storePassword.setText("");
+                    keyPassword.setText("");
+                    loadImportedAliases(keystore, generation, storeChars, keyChars);
+                })
+                .show();
+    }
+
+    private EditText passwordField(LinearLayout parent, int hint, int contentDescription) {
+        TextInputLayout layout = new TextInputLayout(this);
+        layout.setHint(hint);
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setContentDescription(getString(contentDescription));
+        layout.addView(input, new TextInputLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        parent.addView(layout, params);
+        return input;
+    }
+
+    private void loadImportedAliases(File keystore, int generation,
+                                     char[] storePassword, char[] keyPassword) {
+        AppExecutors.get().background(() -> {
+            Result<List<String>> aliases = SigningKeys.aliases(keystore, storePassword);
+            AppExecutors.get().main(() -> {
+                if (generation != signingGeneration) {
+                    Arrays.fill(storePassword, '\0');
+                    Arrays.fill(keyPassword, '\0');
+                    return;
+                }
+                if (!aliases.isOk()) {
+                    Arrays.fill(storePassword, '\0');
+                    Arrays.fill(keyPassword, '\0');
+                    Dialogs.showError(this, getString(R.string.patcher_failed),
+                            aliases.errorCode() + ": " + aliases.errorMessage());
+                    return;
+                }
+                List<String> names = aliases.value();
+                if (names.size() == 1) {
+                    loadImportedKey(keystore, names.get(0), generation,
+                            storePassword, keyPassword);
+                    return;
+                }
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.patcher_keystore_alias_title)
+                        .setItems(names.toArray(new String[0]), (dialog, which) ->
+                                loadImportedKey(keystore, names.get(which), generation,
+                                        storePassword, keyPassword))
+                        .setOnCancelListener(dialog -> {
+                            Arrays.fill(storePassword, '\0');
+                            Arrays.fill(keyPassword, '\0');
+                        })
+                        .show();
+            });
+        });
+    }
+
+    private void loadImportedKey(File keystore, String alias, int generation,
+                                 char[] storePassword, char[] keyPassword) {
+        AppExecutors.get().background(() -> {
+            Result<SigningKeys.Loaded> loaded;
+            try {
+                loaded = SigningKeys.loadExternal(keystore, storePassword, alias, keyPassword);
+            } finally {
+                Arrays.fill(storePassword, '\0');
+                Arrays.fill(keyPassword, '\0');
+            }
+            AppExecutors.get().main(() -> {
+                if (generation != signingGeneration) {
+                    return;
+                }
+                if (!loaded.isOk()) {
+                    Dialogs.showError(this, getString(R.string.patcher_failed),
+                            loaded.errorCode() + ": " + loaded.errorMessage());
+                    return;
+                }
+                signingKey = loaded.value();
+                plan = null;
+                patchButton.setEnabled(false);
+                signingStatus.setText(getString(R.string.patcher_signing_external_status,
+                        signingKey.alias, signingKey.fingerprint));
+                updatePlanButton();
             });
         });
     }

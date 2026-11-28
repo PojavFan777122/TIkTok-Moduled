@@ -39,6 +39,17 @@
     <string name="patcher_original_untouched">The original APK is never modified (§7.1)</string>
     <string name="patcher_output_note">The finished APK is published to /storage/emulated/0/tmoduled after all checks.</string>
     <string name="patcher_signature_note">The signing key is created once and kept in internal storage: updates install without removing the app. Signature conflicts are shown before install.</string>
+    <string name="patcher_signing_title">APK signature</string>
+    <string name="patcher_signing_loading">Generating signing key…</string>
+    <string name="patcher_signing_default_status">Automatic key: %1$s</string>
+    <string name="patcher_signing_external_status">Custom key, alias %1$s: %2$s</string>
+    <string name="patcher_signing_import">Use custom keystore</string>
+    <string name="patcher_signing_missing">The signing key is not ready yet</string>
+    <string name="patcher_keystore_password_title">Keystore password</string>
+    <string name="patcher_keystore_password_note">The store password is not saved. If the key uses the same password, leave the second field empty.</string>
+    <string name="patcher_keystore_password">Store password</string>
+    <string name="patcher_key_password">Key password (optional)</string>
+    <string name="patcher_keystore_alias_title">Choose key alias</string>
     <string name="patcher_copy_report">Copy report</string>
     <string name="patcher_payload_missing">Platform resources (runtime DEX) are missing from this build: patching is unavailable. This is honest diagnostics, not a silent failure.</string>
     <string name="modules_install_file">Install from file</string>
