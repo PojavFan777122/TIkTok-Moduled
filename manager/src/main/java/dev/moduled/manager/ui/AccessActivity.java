@@ -40,8 +40,7 @@ public final class AccessActivity extends BaseScreenActivity {
     }
 
     private void renderNotices() {
-        MaterialCardView card = surfaceCard(
-                com.google.android.material.R.attr.colorSecondaryContainer, false);
+        MaterialCardView card = surfaceCard();
         LinearLayout content = vertical();
         content.setPadding(dp(16), dp(14), dp(16), dp(14));
         content.addView(noticeText(getString(R.string.access_dex_warning)));
@@ -56,7 +55,7 @@ public final class AccessActivity extends BaseScreenActivity {
     private void renderStaticSections() {
         LinearLayout section = section(getString(R.string.access_host_permissions_title));
         section.addView(supportingText(getString(R.string.access_host_permissions_note)));
-        section.addView(codePanel("android.permission.INTERNET — единственный permission менеджера;\n"
+        section.addView(codeText("android.permission.INTERNET — единственный permission менеджера;\n"
                 + "патч НЕ добавляет хосту новых разрешений (§7.2 PAT-09);\n"
                 + "dev.moduled.manager.permission.BRIDGE (signature) — доступ к мосту."));
     }
@@ -79,7 +78,7 @@ public final class AccessActivity extends BaseScreenActivity {
                     return;
                 }
                 for (ModuleRecord record : listed.value()) {
-                    target.addView(codePanel(record.id()
+                    target.addView(codeText(record.id()
                             + " · apiVersion " + record.manifest.apiVersion
                             + " · entrypoint " + record.manifest.entrypoint
                             + " · targets " + record.manifest.targetPackages
@@ -103,19 +102,17 @@ public final class AccessActivity extends BaseScreenActivity {
             String text = readLastPatchReport();
             AppExecutors.get().main(() -> {
                 LinearLayout target = column.findViewWithTag("manifest-diff");
-                target.addView(codePanel(text));
+                target.addView(codeText(text));
             });
         });
     }
 
     private LinearLayout section(String heading) {
-        MaterialCardView card = surfaceCard(
-                com.google.android.material.R.attr.colorSurfaceContainer, true);
+        MaterialCardView card = surfaceCard();
         LinearLayout content = vertical();
         content.setPadding(dp(16), dp(14), dp(16), dp(16));
         TextView title = title(heading);
         title.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
-        title.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
         title.setPadding(0, 0, 0, dp(4));
         content.addView(title);
         card.addView(content);
@@ -123,39 +120,25 @@ public final class AccessActivity extends BaseScreenActivity {
         return content;
     }
 
-    private MaterialCardView surfaceCard(int backgroundAttribute, boolean outlined) {
+    private MaterialCardView surfaceCard() {
         MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(themeColor(backgroundAttribute));
-        card.setRadius(dp(20));
-        card.setCardElevation(0);
-        card.setUseCompatPadding(false);
-        if (outlined) {
-            card.setStrokeColor(themeColor(
-                    com.google.android.material.R.attr.colorOutlineVariant));
-            card.setStrokeWidth(dp(1));
-        } else {
-            card.setStrokeWidth(0);
-        }
         LinearLayout.LayoutParams params = wrapParams();
         params.bottomMargin = dp(12);
         card.setLayoutParams(params);
         return card;
     }
 
-    private MaterialCardView codePanel(String text) {
-        MaterialCardView panel = surfaceCard(
-                com.google.android.material.R.attr.colorSurfaceContainerHigh, true);
-        panel.setRadius(dp(14));
-        panel.setContentPadding(dp(12), dp(12), dp(12), dp(12));
-        panel.addView(monoText(text), new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return panel;
+    private TextView codeText(String text) {
+        TextView view = monoText(text);
+        LinearLayout.LayoutParams params = wrapParams();
+        params.topMargin = dp(8);
+        view.setLayoutParams(params);
+        return view;
     }
 
     private TextView noticeText(String text) {
         TextView view = body(text);
-        view.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSecondaryContainer));
+        view.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
         return view;
     }
 

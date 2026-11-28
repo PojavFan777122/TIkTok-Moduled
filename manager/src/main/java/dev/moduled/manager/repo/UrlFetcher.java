@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Реальный транспорт на {@link HttpURLConnection} (ТЗ §13.2).
@@ -30,6 +31,19 @@ public final class UrlFetcher implements HttpFetcher {
     @Override
     public byte[] fetch(String url, long maxBytes, int timeoutMs, int maxRedirects,
                         boolean[] cancel) throws IOException {
+        return fetch(url, maxBytes, timeoutMs, maxRedirects,
+                () -> cancel != null && cancel.length > 0 && cancel[0]);
+    }
+
+    @Override
+    public byte[] fetch(String url, long maxBytes, int timeoutMs, int maxRedirects,
+                        AtomicBoolean cancel) throws IOException {
+        return fetch(url, maxBytes, timeoutMs, maxRedirects,
+                () -> cancel != null && cancel.get());
+    }
+
+    private byte[] fetch(String url, long maxBytes, int timeoutMs, int maxRedirects,
+                         CancellationChecker cancel) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         long total = copy(url, out, maxBytes, timeoutMs, maxRedirects, cancel, false);
         if (total < 0) {
@@ -41,6 +55,19 @@ public final class UrlFetcher implements HttpFetcher {
     @Override
     public long fetchToFile(String url, File target, long maxBytes, int timeoutMs,
                             int maxRedirects, boolean[] cancel) throws IOException {
+        return fetchToFile(url, target, maxBytes, timeoutMs, maxRedirects,
+                () -> cancel != null && cancel.length > 0 && cancel[0]);
+    }
+
+    @Override
+    public long fetchToFile(String url, File target, long maxBytes, int timeoutMs,
+                            int maxRedirects, AtomicBoolean cancel) throws IOException {
+        return fetchToFile(url, target, maxBytes, timeoutMs, maxRedirects,
+                () -> cancel != null && cancel.get());
+    }
+
+    private long fetchToFile(String url, File target, long maxBytes, int timeoutMs,
+                             int maxRedirects, CancellationChecker cancel) throws IOException {
         File parent = target.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new IOException("Cannot create directory for download: " + parent);
@@ -58,8 +85,11 @@ public final class UrlFetcher implements HttpFetcher {
     }
 
     private long copy(String url, java.io.OutputStream out, long maxBytes, int timeoutMs,
-                      int maxRedirects, boolean[] cancel, boolean flushToFile)
+                      int maxRedirects, CancellationChecker cancel, boolean flushToFile)
             throws IOException {
+        if (cancel.isCancelled()) {
+            return -1;
+        }
         String current = url;
         Result<Void> policy = UrlPolicy.check(current);
         if (!policy.isOk()) {
@@ -67,6 +97,9 @@ public final class UrlFetcher implements HttpFetcher {
         }
         long total = 0;
         for (int redirect = 0; redirect <= maxRedirects; redirect++) {
+            if (cancel.isCancelled()) {
+                return -1;
+            }
             HttpURLConnection connection = (HttpURLConnection) new URL(current).openConnection();
             try {
                 connection.setInstanceFollowRedirects(false);
@@ -75,6 +108,9 @@ public final class UrlFetcher implements HttpFetcher {
                 connection.setRequestProperty("Accept", "application/json, */*");
                 connection.setRequestProperty("User-Agent", "TModules/0.1");
                 int status = connection.getResponseCode();
+                if (cancel.isCancelled()) {
+                    return -1;
+                }
                 if (status >= 300 && status < 400) {
                     String location = connection.getHeaderField("Location");
                     if (location == null || location.isEmpty()) {
@@ -101,9 +137,16 @@ public final class UrlFetcher implements HttpFetcher {
                 try (InputStream in = connection.getInputStream()) {
                     byte[] buffer = new byte[8192];
                     int read;
-                    while ((read = in.read(buffer)) != -1) {
-                        if (cancel != null && cancel.length > 0 && cancel[0]) {
+                    while (true) {
+                        if (cancel.isCancelled()) {
                             return -1;
+                        }
+                        read = in.read(buffer);
+                        if (cancel.isCancelled()) {
+                            return -1;
+                        }
+                        if (read == -1) {
+                            break;
                         }
                         total += read;
                         if (total > maxBytes) {
@@ -113,12 +156,19 @@ public final class UrlFetcher implements HttpFetcher {
                         out.write(buffer, 0, read);
                     }
                 }
+                if (cancel.isCancelled()) {
+                    return -1;
+                }
                 return total;
             } finally {
                 connection.disconnect();
             }
         }
         throw new IOException("Too many redirects (limit " + maxRedirects + ") for " + url);
+    }
+
+    private interface CancellationChecker {
+        boolean isCancelled();
     }
 
     private static boolean isExpectedContent(String contentType) {

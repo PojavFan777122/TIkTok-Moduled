@@ -29,7 +29,7 @@ The project is designed around three principles:
 
 | Principle | What it means in practice |
 | --- | --- |
-| **Visible changes** | The manager shows the manifest diff, selected ABI, runtime entry and signing fingerprint. |
+| **Visible changes** | The manager shows the manifest diff, selected ABI and runtime entry while keeping signing identifiers out of routine UI and reports. |
 | **Safe failure** | The original APK is never overwritten; failed verification never publishes an output. |
 | **Replaceable modules** | Modules are packaged separately, installed disabled, and enabled only after trust confirmation. |
 
@@ -136,9 +136,10 @@ Modules execute inside the host process and therefore have the host's Android
 permissions. Installations from files or catalogs start **disabled**. Review a
 module's descriptor, capabilities and archive hash before enabling it.
 
-The manager keeps signing material in private app storage. Reports expose a
-certificate fingerprint, never the private key or keystore password. The input
-APK is copied to a working directory; it is not edited in place.
+The manager keeps signing material in private app storage. Fingerprints, aliases,
+private keys and passwords are not shown; technical reports are collapsed by
+default. The input APK is copied to a working directory; it is not edited in
+place.
 
 ## Documentation
 

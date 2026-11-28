@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="patcher_section_apk">APK</string>
+    <string name="patcher_section_settings">Настройки</string>
+    <string name="patcher_section_signing">Подпись</string>
+    <string name="patcher_settings_note">Выберите одну или несколько архитектур для сборки.</string>
+    <string name="patcher_apk_format_note">Нужен один базовый APK; split APK и файлы .apks не поддерживаются.</string>
+
     <string name="patcher_signing_ready_default">Автоматический ключ готов</string>
     <string name="patcher_signing_ready_external">Пользовательский ключ готов</string>
     <string name="patcher_signing_unavailable">Ключ подписи недоступен</string>
@@ -18,4 +24,8 @@
 
     <string name="patcher_keystore_key_title">Выберите ключ подписи</string>
     <string name="patcher_keystore_key_option">Ключ %1$d</string>
+
+    <style name="ThemeOverlay.Moduled.Patcher.CheckBox" parent="ThemeOverlay.Material3">
+        <item name="checkboxStyle">@style/Widget.Material3.CompoundButton.CheckBox</item>
+    </style>
 </resources>

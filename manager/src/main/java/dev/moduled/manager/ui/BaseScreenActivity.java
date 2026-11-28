@@ -8,15 +8,16 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.navigation.NavigationBarView;
 import com.google.android.material.color.MaterialColors;
 import dev.moduled.manager.R;
 import dev.moduled.manager.TModulesApplication;
-import dev.moduled.ui.Insets;
 
 /**
  * Каркас экрана TModules (ТЗ §21.2, §21.7): MaterialToolbar, edge-to-edge,
@@ -27,13 +28,15 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
 
     protected MaterialToolbar toolbar;
     protected FrameLayout content;
+    private BottomNavigationView bottomNavigation;
+    private MaterialCardView navigationCard;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_screen);
         LinearLayout root = findViewById(R.id.screen_root);
-        Insets.applySystemBars(root);
         toolbar = findViewById(R.id.toolbar);
         toolbar.setTitleCentered(false);
         content = findViewById(R.id.screen_content);
@@ -48,6 +51,7 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
         }
         onCreateScreen(savedInstanceState);
         addBottomNavigation(root);
+        applySystemInsets(root);
     }
 
     /** Return a menu ID for the selected bottom-navigation destination, or 0 for none. */
@@ -60,17 +64,28 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
         if (selected == 0) {
             return;
         }
-        BottomNavigationView navigation = new BottomNavigationView(this);
-        navigation.inflateMenu(R.menu.main_navigation);
-        navigation.setLabelVisibilityMode(
+        bottomNavigation = new BottomNavigationView(this);
+        bottomNavigation.inflateMenu(R.menu.main_navigation);
+        bottomNavigation.setLabelVisibilityMode(
                 NavigationBarView.LABEL_VISIBILITY_LABELED);
-        navigation.setBackgroundColor(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainer));
-        navigation.setItemActiveIndicatorColor(ColorStateList.valueOf(themeColor(
+        int navigationSurface = themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainer);
+        navigationCard = new MaterialCardView(this);
+        navigationCard.setCardBackgroundColor(navigationSurface);
+        navigationCard.setRadius(dp(28));
+        navigationCard.setCardElevation(dp(3));
+        navigationCard.setStrokeColor(themeColor(
+                com.google.android.material.R.attr.colorOutlineVariant));
+        navigationCard.setStrokeWidth(dp(1));
+        navigationCard.setUseCompatPadding(false);
+        navigationCard.setPreventCornerOverlap(false);
+        bottomNavigation.setBackgroundColor(navigationSurface);
+        bottomNavigation.setItemActiveIndicatorColor(ColorStateList.valueOf(themeColor(
                 com.google.android.material.R.attr.colorSecondaryContainer)));
-        navigation.setElevation(0f);
-        navigation.setSelectedItemId(selected);
-        navigation.setOnItemSelectedListener(item -> {
+        bottomNavigation.setElevation(0f);
+        bottomNavigation.setClipToPadding(false);
+        bottomNavigation.setSelectedItemId(selected);
+        bottomNavigation.setOnItemSelectedListener(item -> {
             if (item.getItemId() == selected) {
                 return true;
             }
@@ -91,8 +106,37 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
             overridePendingTransition(0, 0);
             return true;
         });
-        root.addView(navigation, new LinearLayout.LayoutParams(
+        navigationCard.addView(bottomNavigation, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.leftMargin = dp(16);
+        params.rightMargin = dp(16);
+        params.bottomMargin = dp(12);
+        root.addView(navigationCard, params);
+    }
+
+    /**
+     * Keeps system-bar space outside the content. The navigation card then
+     * floats intentionally above that inset with even spacing on every screen.
+     */
+    private void applySystemInsets(LinearLayout root) {
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            androidx.core.graphics.Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout());
+            androidx.core.graphics.Insets ime = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right,
+                    Math.max(bars.bottom, ime.bottom));
+            if (navigationCard != null) {
+                navigationCard.setVisibility(windowInsets.isVisible(
+                        WindowInsetsCompat.Type.ime()) ? View.GONE : View.VISIBLE);
+            }
+            // Preserve IME insets for any child that needs a more specific adjustment.
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(root);
     }
 
     protected boolean showsUpNavigation() {
@@ -142,26 +186,12 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
                 new com.google.android.material.button.MaterialButton(this);
         button.setText(text);
         button.setMinHeight(dp(52));
-        button.setCornerRadius(dp(16));
-        int container = themeColor(com.google.android.material.R.attr.colorSecondaryContainer);
-        int onContainer = themeColor(com.google.android.material.R.attr.colorOnSecondaryContainer);
-        int onSurface = themeColor(com.google.android.material.R.attr.colorOnSurface);
-        button.setBackgroundTintList(statefulColor(container,
-                ColorUtils.setAlphaComponent(onSurface, 0x1F)));
-        button.setTextColor(statefulColor(onContainer,
-                ColorUtils.setAlphaComponent(onSurface, 0x61)));
         button.setOnClickListener(onClick);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(8);
         button.setLayoutParams(params);
         return button;
-    }
-
-    private ColorStateList statefulColor(int enabled, int disabled) {
-        return new ColorStateList(
-                new int[][] {new int[] {-android.R.attr.state_enabled}, new int[] {}},
-                new int[] {disabled, enabled});
     }
 
     protected android.widget.TextView title(String text) {

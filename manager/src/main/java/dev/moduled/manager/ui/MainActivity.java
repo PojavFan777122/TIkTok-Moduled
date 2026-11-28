@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.ContextThemeWrapper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -176,16 +177,13 @@ public final class MainActivity extends BaseScreenActivity {
         descriptionParams.topMargin = dp(6);
         content.addView(description, descriptionParams);
 
-        MaterialButton patch = button(getString(R.string.main_open_patcher),
-                v -> startActivity(new Intent(this, PatcherActivity.class)));
+        MaterialButton patch = new MaterialButton(new ContextThemeWrapper(this,
+                R.style.ThemeOverlay_Moduled_Button_Filled));
+        patch.setText(R.string.main_open_patcher);
+        patch.setMinHeight(dp(52));
+        patch.setOnClickListener(v -> startActivity(new Intent(this, PatcherActivity.class)));
         patch.setIconResource(R.drawable.ic_build);
         patch.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
-        patch.setBackgroundTintList(ColorStateList.valueOf(themeColor(
-                com.google.android.material.R.attr.colorPrimary)));
-        patch.setTextColor(themeColor(com.google.android.material.R.attr.colorOnPrimary));
-        patch.setIconTint(ColorStateList.valueOf(themeColor(
-                com.google.android.material.R.attr.colorOnPrimary)));
-        patch.setCornerRadius(dp(16));
         patch.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams patchParams = (LinearLayout.LayoutParams) patch.getLayoutParams();
@@ -198,7 +196,7 @@ public final class MainActivity extends BaseScreenActivity {
 
     private MaterialCardView statusCard() {
         MaterialCardView card = outlinedCard(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainerHigh), 24);
+                com.google.android.material.R.attr.colorSurface), 12);
         LinearLayout content = vertical();
         content.setPadding(dp(20), dp(18), dp(20), dp(18));
 
@@ -257,7 +255,7 @@ public final class MainActivity extends BaseScreenActivity {
 
     private MaterialCardView metricCard(int label, boolean installed) {
         MaterialCardView card = card(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainerLow), 20);
+                com.google.android.material.R.attr.colorSurfaceContainerLow), 12);
         LinearLayout content = vertical();
         content.setPadding(dp(18), dp(16), dp(18), dp(16));
         TextView value = new TextView(this);
@@ -282,7 +280,7 @@ public final class MainActivity extends BaseScreenActivity {
     private MaterialCardView destinationCard(int iconRes, int titleRes, int summaryRes,
                                               Class<?> destination) {
         MaterialCardView card = outlinedCard(themeColor(
-                com.google.android.material.R.attr.colorSurface), 20);
+                com.google.android.material.R.attr.colorSurface), 12);
         card.setClickable(true);
         card.setFocusable(true);
         card.setOnClickListener(v -> openTopLevel(destination));
@@ -291,7 +289,7 @@ public final class MainActivity extends BaseScreenActivity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(14), dp(16), dp(14));
         MaterialCardView iconContainer = card(themeColor(
-                com.google.android.material.R.attr.colorSecondaryContainer), 16);
+                com.google.android.material.R.attr.colorSecondaryContainer), 12);
         iconContainer.setStrokeWidth(0);
         iconContainer.setContentPadding(dp(12), dp(12), dp(12), dp(12));
         ImageView icon = new ImageView(this);

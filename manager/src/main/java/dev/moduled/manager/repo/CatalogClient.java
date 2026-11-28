@@ -10,6 +10,7 @@ import dev.moduled.core.Result;
 import dev.moduled.core.UrlPolicy;
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Клиент каталога и репозиториев (ТЗ §13.1, §13.2).
@@ -37,18 +38,29 @@ public final class CatalogClient {
     }
 
     public Result<CatalogIndex> fetchCatalog(String url, boolean[] cancel) {
+        return fetchCatalog(url, cancel, null);
+    }
+
+    public Result<CatalogIndex> fetchCatalog(String url, AtomicBoolean cancel) {
+        return fetchCatalog(url, null, cancel);
+    }
+
+    private Result<CatalogIndex> fetchCatalog(String url, boolean[] legacyCancel,
+                                              AtomicBoolean atomicCancel) {
         Result<Void> policy = UrlPolicy.check(url);
         if (!policy.isOk()) {
             return Result.fail(policy.errorCode(), policy.errorMessage());
         }
         byte[] data;
         try {
-            data = fetcher.fetch(url, Limits.MAX_CATALOG_BYTES, timeoutMs,
-                    UrlPolicy.MAX_REDIRECTS, cancel);
+            data = fetch(url, Limits.MAX_CATALOG_BYTES, legacyCancel, atomicCancel);
         } catch (IOException e) {
+            if (isCancelled(legacyCancel, atomicCancel)) {
+                return Result.fail("CATALOG_CANCELLED", "Обновление каталога отменено");
+            }
             return Result.fail("CATALOG_FETCH_FAILED", "Не удалось получить каталог: " + e.getMessage());
         }
-        if (cancel != null && cancel.length > 0 && cancel[0]) {
+        if (isCancelled(legacyCancel, atomicCancel)) {
             return Result.fail("CATALOG_CANCELLED", "Обновление каталога отменено");
         }
         Result<CatalogIndex> index = CatalogIndex.validate(data);
@@ -59,19 +71,30 @@ public final class CatalogClient {
     }
 
     public Result<RemoteDescriptor> fetchDescriptor(String url, boolean[] cancel) {
+        return fetchDescriptor(url, cancel, null);
+    }
+
+    public Result<RemoteDescriptor> fetchDescriptor(String url, AtomicBoolean cancel) {
+        return fetchDescriptor(url, null, cancel);
+    }
+
+    private Result<RemoteDescriptor> fetchDescriptor(String url, boolean[] legacyCancel,
+                                                     AtomicBoolean atomicCancel) {
         Result<Void> policy = UrlPolicy.check(url);
         if (!policy.isOk()) {
             return Result.fail(policy.errorCode(), policy.errorMessage());
         }
         byte[] data;
         try {
-            data = fetcher.fetch(url, Limits.MAX_DESCRIPTOR_BYTES, timeoutMs,
-                    UrlPolicy.MAX_REDIRECTS, cancel);
+            data = fetch(url, Limits.MAX_DESCRIPTOR_BYTES, legacyCancel, atomicCancel);
         } catch (IOException e) {
+            if (isCancelled(legacyCancel, atomicCancel)) {
+                return Result.fail("DESCRIPTOR_CANCELLED", "Загрузка отменена");
+            }
             return Result.fail("DESCRIPTOR_FETCH_FAILED",
                     "Не удалось получить descriptor: " + e.getMessage());
         }
-        if (cancel != null && cancel.length > 0 && cancel[0]) {
+        if (isCancelled(legacyCancel, atomicCancel)) {
             return Result.fail("DESCRIPTOR_CANCELLED", "Загрузка отменена");
         }
         return RemoteDescriptor.validate(data);
@@ -87,6 +110,17 @@ public final class CatalogClient {
      */
     public Result<DownloadedModule> downloadModule(RemoteDescriptor descriptor, File tempDir,
                                                    boolean[] cancel) {
+        return downloadModule(descriptor, tempDir, cancel, null);
+    }
+
+    public Result<DownloadedModule> downloadModule(RemoteDescriptor descriptor, File tempDir,
+                                                   AtomicBoolean cancel) {
+        return downloadModule(descriptor, tempDir, null, cancel);
+    }
+
+    private Result<DownloadedModule> downloadModule(RemoteDescriptor descriptor, File tempDir,
+                                                    boolean[] legacyCancel,
+                                                    AtomicBoolean atomicCancel) {
         if (descriptor == null) {
             return Result.fail("DOWNLOAD_NO_DESCRIPTOR", "Descriptor отсутствует");
         }
@@ -102,14 +136,16 @@ public final class CatalogClient {
                 + System.currentTimeMillis() + ".zip");
         long written;
         try {
-            written = fetcher.fetchToFile(descriptor.downloadUrl, target,
-                    Limits.MAX_DOWNLOAD_BYTES, timeoutMs, UrlPolicy.MAX_REDIRECTS, cancel);
+            written = fetchToFile(descriptor.downloadUrl, target, legacyCancel, atomicCancel);
         } catch (IOException e) {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
+            if (isCancelled(legacyCancel, atomicCancel)) {
+                return Result.fail("DOWNLOAD_CANCELLED", "Скачивание отменено пользователем");
+            }
             return Result.fail("DOWNLOAD_FAILED", "Скачивание не удалось: " + e.getMessage());
         }
-        if (cancel != null && cancel.length > 0 && cancel[0]) {
+        if (isCancelled(legacyCancel, atomicCancel)) {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
             return Result.fail("DOWNLOAD_CANCELLED", "Скачивание отменено пользователем");
@@ -119,6 +155,11 @@ public final class CatalogClient {
             actualHash = Hashing.sha256Hex(java.nio.file.Files.readAllBytes(target.toPath()));
         } catch (IOException e) {
             return Result.fail("DOWNLOAD_UNREADABLE", "Скачанный файл не читается: " + e.getMessage());
+        }
+        if (isCancelled(legacyCancel, atomicCancel)) {
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+            return Result.fail("DOWNLOAD_CANCELLED", "Скачивание отменено пользователем");
         }
         if (!actualHash.equalsIgnoreCase(descriptor.archiveSha256)) {
             // §13.2: подмена архива — отказ до установки.
@@ -141,8 +182,36 @@ public final class CatalogClient {
             target.delete();
             return Result.fail(match.errorCode(), match.errorMessage());
         }
+        if (isCancelled(legacyCancel, atomicCancel)) {
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+            return Result.fail("DOWNLOAD_CANCELLED", "Скачивание отменено пользователем");
+        }
         return Result.ok(new DownloadedModule(target, descriptor, archiveManifest.value(),
                 actualHash, written));
+    }
+
+    private byte[] fetch(String url, long maxBytes, boolean[] legacyCancel,
+                         AtomicBoolean atomicCancel) throws IOException {
+        if (atomicCancel != null) {
+            return fetcher.fetch(url, maxBytes, timeoutMs, UrlPolicy.MAX_REDIRECTS, atomicCancel);
+        }
+        return fetcher.fetch(url, maxBytes, timeoutMs, UrlPolicy.MAX_REDIRECTS, legacyCancel);
+    }
+
+    private long fetchToFile(String url, File target, boolean[] legacyCancel,
+                             AtomicBoolean atomicCancel) throws IOException {
+        if (atomicCancel != null) {
+            return fetcher.fetchToFile(url, target, Limits.MAX_DOWNLOAD_BYTES, timeoutMs,
+                    UrlPolicy.MAX_REDIRECTS, atomicCancel);
+        }
+        return fetcher.fetchToFile(url, target, Limits.MAX_DOWNLOAD_BYTES, timeoutMs,
+                UrlPolicy.MAX_REDIRECTS, legacyCancel);
+    }
+
+    private static boolean isCancelled(boolean[] legacyCancel, AtomicBoolean atomicCancel) {
+        return atomicCancel != null ? atomicCancel.get()
+                : legacyCancel != null && legacyCancel.length > 0 && legacyCancel[0];
     }
 
     /** Скачанный и проверенный архив, готовый к установке. */

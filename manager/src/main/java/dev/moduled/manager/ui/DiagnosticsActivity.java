@@ -4,7 +4,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.Gravity;
+import android.view.ContextThemeWrapper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
@@ -164,26 +164,22 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
 
     private DiagnosticCard diagnosticCard(String label, boolean addToColumn) {
         MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainer));
-        card.setRadius(dp(20));
-        card.setCardElevation(0);
-        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
-        card.setStrokeWidth(dp(1));
-        card.setUseCompatPadding(false);
+        if (!addToColumn) {
+            // Nested reports use a quiet filled surface inside the outlined section.
+            card.setCardBackgroundColor(themeColor(
+                    com.google.android.material.R.attr.colorSurfaceContainerHigh));
+            card.setStrokeWidth(0);
+        }
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(12), dp(10), dp(12), dp(2));
 
-        MaterialButton toggle = new MaterialButton(this);
+        MaterialButton toggle = new MaterialButton(new ContextThemeWrapper(this,
+                R.style.ThemeOverlay_Moduled_Button_Text));
         toggle.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
-        toggle.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
-        toggle.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                themeColor(com.google.android.material.R.attr.colorSurfaceContainer)));
-        toggle.setCornerRadius(dp(14));
         toggle.setMinHeight(dp(52));
-        toggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        toggle.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
         toggle.setInsetTop(0);
         toggle.setInsetBottom(0);
         toggle.setText(label + "  ▾");
@@ -193,7 +189,7 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
         details.setOrientation(LinearLayout.VERTICAL);
         details.setVisibility(View.GONE);
 
-        DiagnosticCard result = new DiagnosticCard(card, content, details);
+        DiagnosticCard result = new DiagnosticCard(card, details);
         toggle.setOnClickListener(v -> {
             result.expanded = !result.expanded;
             details.setVisibility(result.expanded ? View.VISIBLE : View.GONE);
@@ -260,9 +256,9 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
 
-        MaterialButton copy = button(getString(R.string.diagnostics_copy),
+        MaterialButton copy = actionButton(getString(R.string.diagnostics_copy),
                 v -> Clipboard.copyText(this, name, text));
-        MaterialButton export = button(getString(R.string.diagnostics_export),
+        MaterialButton export = actionButton(getString(R.string.diagnostics_export),
                 v -> beginExport(name, text));
         actions.addView(copy, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -270,8 +266,17 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         exportParams.leftMargin = dp(8);
         actions.addView(export, exportParams);
-        card.content.addView(actions, new LinearLayout.LayoutParams(
+        card.details.addView(actions, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private MaterialButton actionButton(String text, View.OnClickListener onClick) {
+        MaterialButton button = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        button.setText(text);
+        button.setMinHeight(dp(52));
+        button.setOnClickListener(onClick);
+        return button;
     }
 
     private void beginExport(String name, String text) {
@@ -338,13 +343,11 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
 
     private final class DiagnosticCard {
         final MaterialCardView card;
-        final LinearLayout content;
         final LinearLayout details;
         boolean expanded;
 
-        DiagnosticCard(MaterialCardView card, LinearLayout content, LinearLayout details) {
+        DiagnosticCard(MaterialCardView card, LinearLayout details) {
             this.card = card;
-            this.content = content;
             this.details = details;
         }
     }

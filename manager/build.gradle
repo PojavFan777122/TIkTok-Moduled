@@ -10,8 +10,8 @@ android {
         applicationId 'dev.moduled.manager'
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName '0.1.0-alpha.3'
+        versionCode 4
+        versionName '0.1.0-alpha.4'
         // Основной язык первой поставки — русский (§21.3).
         resourceConfigurations += ['ru', 'en']
     }

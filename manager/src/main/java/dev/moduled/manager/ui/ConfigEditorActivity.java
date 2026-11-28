@@ -1,11 +1,11 @@
 package dev.moduled.manager.ui;
 
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.ContextThemeWrapper;
 import android.view.MenuItem;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -21,7 +21,6 @@ import dev.moduled.manager.AppExecutors;
 import dev.moduled.manager.R;
 import dev.moduled.manager.storage.ModuleStore;
 import dev.moduled.ui.Dialogs;
-import dev.moduled.ui.Insets;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -116,7 +115,7 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
         MaterialCardView editorSurface = new MaterialCardView(this);
         editorSurface.setCardBackgroundColor(themeColor(
                 com.google.android.material.R.attr.colorSurfaceContainerLow));
-        editorSurface.setRadius(dp(20));
+        editorSurface.setRadius(dp(12));
         editorSurface.setCardElevation(0);
         editorSurface.setStrokeColor(themeColor(
                 com.google.android.material.R.attr.colorOutlineVariant));
@@ -127,8 +126,6 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         editorSurfaceParams.bottomMargin = dp(12);
         column.addView(editorSurface, editorSurfaceParams);
-        Insets.applyImePadding(editor);
-
         android.widget.TextView note = body(getString(R.string.editor_module_note));
         note.setTextColor(themeColor(
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
@@ -166,18 +163,15 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
     }
 
     private MaterialButton secondaryAction(int label, android.view.View.OnClickListener listener) {
-        MaterialButton action = new MaterialButton(this);
+        ContextThemeWrapper buttonContext = new ContextThemeWrapper(
+                this, R.style.Theme_Moduled);
+        MaterialButton action = new MaterialButton(buttonContext, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
         action.setText(label);
         action.setMinHeight(dp(52));
         action.setInsetTop(0);
         action.setInsetBottom(0);
-        action.setCornerRadius(dp(18));
-        action.setBackgroundTintList(ColorStateList.valueOf(themeColor(
-                com.google.android.material.R.attr.colorSurface)));
-        action.setStrokeColor(ColorStateList.valueOf(themeColor(
-                com.google.android.material.R.attr.colorOutlineVariant)));
-        action.setStrokeWidth(dp(1));
-        action.setTextColor(themeColor(com.google.android.material.R.attr.colorPrimary));
+        action.setCornerRadius(dp(12));
         action.setOnClickListener(listener);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);

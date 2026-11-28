@@ -1,8 +1,7 @@
 package dev.moduled.manager.ui;
 
 import android.os.Bundle;
-import android.graphics.Color;
-import android.content.res.ColorStateList;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.text.Editable;
@@ -11,6 +10,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.lifecycle.Lifecycle;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textfield.TextInputEditText;
@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Каталог и репозитории (ТЗ §13, §21.2 экран 6).
@@ -55,7 +56,8 @@ public final class CatalogActivity extends BaseScreenActivity {
     private LinearLayout resultsColumn;
     private LinearLayout notesColumn;
     private EditText searchField;
-    private final boolean[] cancelFlag = new boolean[1];
+    private boolean screenDestroyed;
+    private volatile AtomicBoolean currentCancelToken = new AtomicBoolean();
     private final Map<String, List<SourceEntry>> merged = new LinkedHashMap<>();
 
     @Override
@@ -93,20 +95,6 @@ public final class CatalogActivity extends BaseScreenActivity {
         searchField.setMinHeight(dp(48));
         searchField.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        searchField.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                renderResults(s.toString());
-            }
-        });
         searchLayout.addView(searchField, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
@@ -122,7 +110,81 @@ public final class CatalogActivity extends BaseScreenActivity {
         notesColumn.setOrientation(LinearLayout.VERTICAL);
         column.addView(notesColumn);
 
+        // Install the watcher only after its target views are ready: changing the
+        // field must never call renderResults() while resultsColumn is null.
+        searchField.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                renderResults(s.toString());
+            }
+        });
+
         loadCaches();
+    }
+
+    @Override
+    protected void onDestroy() {
+        screenDestroyed = true;
+        cancelCurrentOperation();
+        super.onDestroy();
+    }
+
+    private boolean isScreenActive() {
+        return !screenDestroyed && !isFinishing() && !isDestroyed();
+    }
+
+    /** Posts an asynchronous result only while this Activity can still update its UI. */
+    private void onUiIfActive(Runnable action) {
+        AppExecutors.get().main(() -> {
+            if (isScreenActive()) {
+                action.run();
+            }
+        });
+    }
+
+    private boolean isScreenStarted() {
+        return isScreenActive()
+                && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
+    }
+
+    private void onUiIfStarted(Runnable action) {
+        AppExecutors.get().main(() -> {
+            if (isScreenStarted()) {
+                action.run();
+            }
+        });
+    }
+
+    private void onUiIfStarted(AtomicBoolean operation, Runnable action) {
+        AppExecutors.get().main(() -> {
+            if (operation == currentCancelToken && isScreenStarted()) {
+                action.run();
+            }
+        });
+    }
+
+    /** Starts a distinct operation and makes any previous operation observe cancellation. */
+    private AtomicBoolean beginOperation() {
+        AtomicBoolean previous = currentCancelToken;
+        previous.set(true);
+        AtomicBoolean token = new AtomicBoolean();
+        currentCancelToken = token;
+        return token;
+    }
+
+    private void cancelCurrentOperation() {
+        AtomicBoolean token = currentCancelToken;
+        if (token != null) {
+            token.set(true);
+        }
     }
 
     private MaterialCardView actionPanel() {
@@ -133,7 +195,7 @@ public final class CatalogActivity extends BaseScreenActivity {
         inner.addView(body(getString(R.string.catalog_https_only)));
         inner.addView(button(getString(R.string.catalog_refresh), v -> refreshCatalogs()));
         inner.addView(textButton(getString(R.string.catalog_cancel),
-                v -> cancelFlag[0] = true));
+                v -> cancelCurrentOperation()));
         inner.addView(textButton(getString(R.string.catalog_add_source),
                 v -> addSourcePrompt()));
         card.addView(inner);
@@ -145,6 +207,9 @@ public final class CatalogActivity extends BaseScreenActivity {
     }
 
     private void addSourcePrompt() {
+        if (!isScreenStarted()) {
+            return;
+        }
         EditText input = new EditText(this);
         input.setHint("https://…/catalog.json");
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
@@ -158,10 +223,12 @@ public final class CatalogActivity extends BaseScreenActivity {
                     AppExecutors.get().background(() -> {
                         RepositoryStore store = new RepositoryStore(app().repositoryRoot());
                         Result<Void> added = store.addSource(url, url);
-                        AppExecutors.get().main(() -> {
+                        onUiIfActive(() -> {
                             if (!added.isOk()) {
-                                Dialogs.showError(this, getString(R.string.state_error),
-                                        added.errorCode() + ": " + added.errorMessage());
+                                if (isScreenStarted()) {
+                                    Dialogs.showError(this, getString(R.string.state_error),
+                                            added.errorCode() + ": " + added.errorMessage());
+                                }
                             } else {
                                 loadCaches();
                             }
@@ -196,7 +263,7 @@ public final class CatalogActivity extends BaseScreenActivity {
                     notes.add(getString(R.string.catalog_error_keep_cache, source.lastError));
                 }
             }
-            AppExecutors.get().main(() -> {
+            onUiIfActive(() -> {
                 merged.clear();
                 merged.putAll(result);
                 renderResults(searchField.getText().toString());
@@ -210,7 +277,7 @@ public final class CatalogActivity extends BaseScreenActivity {
 
     /** Обновление только по явному запросу (§13.2): сеть, прогресс, отмена. */
     private void refreshCatalogs() {
-        cancelFlag[0] = false;
+        AtomicBoolean cancelToken = beginOperation();
         AppExecutors.get().background(() -> {
             RepositoryStore store = new RepositoryStore(app().repositoryRoot());
             CatalogClient client = new CatalogClient(new UrlFetcher());
@@ -219,11 +286,14 @@ public final class CatalogActivity extends BaseScreenActivity {
                 if (!source.enabled) {
                     continue;
                 }
-                if (cancelFlag[0]) {
+                if (cancelToken.get() || cancelToken != currentCancelToken) {
                     notes.add(source.url + ": " + getString(R.string.catalog_cancel));
                     break;
                 }
-                Result<CatalogIndex> fetched = client.fetchCatalog(source.url, cancelFlag);
+                Result<CatalogIndex> fetched = client.fetchCatalog(source.url, cancelToken);
+                if (cancelToken.get()) {
+                    break;
+                }
                 if (fetched.isOk()) {
                     // Кеш обновляется только валидным каталогом.
                     store.cacheCatalog(source.url,
@@ -239,7 +309,10 @@ public final class CatalogActivity extends BaseScreenActivity {
                             fetched.errorCode() + ": " + fetched.errorMessage()));
                 }
             }
-            AppExecutors.get().main(() -> {
+            onUiIfActive(() -> {
+                if (cancelToken != currentCancelToken) {
+                    return;
+                }
                 notesColumn.removeAllViews();
                 for (String note : notes) {
                     notesColumn.addView(body(note));
@@ -267,6 +340,9 @@ public final class CatalogActivity extends BaseScreenActivity {
     }
 
     private void renderResults(String query) {
+        if (resultsColumn == null) {
+            return;
+        }
         resultsColumn.removeAllViews();
         for (Map.Entry<String, List<SourceEntry>> group : merged.entrySet()) {
             List<SourceEntry> entries = group.getValue();
@@ -332,13 +408,6 @@ public final class CatalogActivity extends BaseScreenActivity {
 
     private MaterialCardView surfaceCard() {
         MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainer));
-        card.setRadius(dp(20));
-        card.setCardElevation(0);
-        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
-        card.setStrokeWidth(dp(1));
-        card.setUseCompatPadding(false);
         return card;
     }
 
@@ -356,14 +425,13 @@ public final class CatalogActivity extends BaseScreenActivity {
     }
 
     private MaterialButton textButton(String text, View.OnClickListener listener) {
-        MaterialButton action = new MaterialButton(this);
+        MaterialButton action = new MaterialButton(new ContextThemeWrapper(this,
+                R.style.ThemeOverlay_Moduled_Button_Text));
         action.setText(text);
         action.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         action.setMinHeight(dp(48));
         action.setInsetTop(0);
         action.setInsetBottom(0);
-        action.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
-        action.setTextColor(themeColor(com.google.android.material.R.attr.colorPrimary));
         action.setOnClickListener(listener);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -373,6 +441,9 @@ public final class CatalogActivity extends BaseScreenActivity {
     }
 
     private void confirmInstall(SourceEntry entry) {
+        if (!isScreenStarted()) {
+            return;
+        }
         Dialogs.confirmWithConsequences(this,
                 getString(R.string.catalog_install),
                 getString(R.string.catalog_install_confirm, entry.entry.id, entry.source.url),
@@ -383,63 +454,92 @@ public final class CatalogActivity extends BaseScreenActivity {
     }
 
     private void download(SourceEntry entry) {
-        cancelFlag[0] = false;
+        AtomicBoolean cancelToken = beginOperation();
         column.addView(body(getString(R.string.catalog_downloading)));
         AppExecutors.get().background(() -> {
             CatalogClient client = new CatalogClient(new UrlFetcher());
             Result<RemoteDescriptor> descriptor =
-                    client.fetchDescriptor(entry.entry.manifestUrl, cancelFlag);
+                    client.fetchDescriptor(entry.entry.manifestUrl, cancelToken);
             if (!descriptor.isOk()) {
-                AppExecutors.get().main(() -> Dialogs.showError(this,
+                onUiIfStarted(cancelToken, () -> Dialogs.showError(this,
                         getString(R.string.state_error),
                         descriptor.errorCode() + ": " + descriptor.errorMessage()));
                 return;
             }
             Result<CatalogClient.DownloadedModule> downloaded = client.downloadModule(
-                    descriptor.value(), app().downloadsRoot(), cancelFlag);
+                    descriptor.value(), app().downloadsRoot(), cancelToken);
             if (!downloaded.isOk()) {
-                AppExecutors.get().main(() -> Dialogs.showError(this,
+                onUiIfStarted(cancelToken, () -> Dialogs.showError(this,
                         getString(R.string.state_error),
                         downloaded.errorCode() + ": " + downloaded.errorMessage()));
                 return;
             }
-            install(downloaded.value(), entry);
+            if (cancelToken.get() || cancelToken != currentCancelToken) {
+                //noinspection ResultOfMethodCallIgnored
+                downloaded.value().archive.delete();
+                return;
+            }
+            install(downloaded.value(), entry, cancelToken);
         });
     }
 
-    private void install(CatalogClient.DownloadedModule downloaded, SourceEntry entry) {
+    private void install(CatalogClient.DownloadedModule downloaded, SourceEntry entry,
+                         AtomicBoolean cancelToken) {
+        if (cancelToken.get() || cancelToken != currentCancelToken) {
+            //noinspection ResultOfMethodCallIgnored
+            downloaded.archive.delete();
+            return;
+        }
         ModuleStore store = new ModuleStore(app().modulesRoot());
         InstallRequest.Builder request = InstallRequest
                 .fromRepository(downloaded.archive, entry.source.url)
                 .archiveSha256(downloaded.archiveSha256)
                 .authorKeyFingerprint(downloaded.descriptor.authorKeyFingerprint);
         Result<InstallOutcome> result = store.install(request.build());
-        AppExecutors.get().main(() -> {
+        onUiIfActive(() -> {
+            if (cancelToken != currentCancelToken) {
+                return;
+            }
             if (result.isOk()) {
-                Dialogs.showError(this, getString(R.string.screen_catalog),
-                        getString(R.string.modules_new_installed_disabled));
+                if (isScreenStarted()) {
+                    Dialogs.showError(this, getString(R.string.screen_catalog),
+                            getString(R.string.modules_new_installed_disabled));
+                }
                 return;
             }
             if ("INSTALL_REQUIRES_CONFIRMATION".equals(result.errorCode())
                     || "INSTALL_KEY_CHANGED".equals(result.errorCode())) {
-                Dialogs.confirmReplaceModule(this, entry.entry.id, result.errorMessage(),
-                        () -> AppExecutors.get().background(() -> {
-                            Result<InstallOutcome> confirmed = store.install(request
-                                    .confirmReplace(true)
-                                    .confirmNewKey("INSTALL_KEY_CHANGED".equals(result.errorCode()))
-                                    .build());
-                            AppExecutors.get().main(() -> {
-                                if (!confirmed.isOk()) {
-                                    Dialogs.showError(this, getString(R.string.state_error),
-                                            confirmed.errorCode() + ": "
-                                                    + confirmed.errorMessage());
+                if (isScreenStarted()) {
+                    Dialogs.confirmReplaceModule(this, entry.entry.id, result.errorMessage(),
+                            () -> {
+                                if (cancelToken.get() || cancelToken != currentCancelToken) {
+                                    return;
                                 }
+                                AppExecutors.get().background(() -> {
+                                    if (cancelToken.get() || cancelToken != currentCancelToken) {
+                                        return;
+                                    }
+                                    Result<InstallOutcome> confirmed = store.install(request
+                                            .confirmReplace(true)
+                                            .confirmNewKey("INSTALL_KEY_CHANGED".equals(
+                                                    result.errorCode()))
+                                            .build());
+                                    onUiIfStarted(cancelToken, () -> {
+                                        if (!confirmed.isOk()) {
+                                            Dialogs.showError(this, getString(R.string.state_error),
+                                                    confirmed.errorCode() + ": "
+                                                            + confirmed.errorMessage());
+                                        }
+                                    });
+                                });
                             });
-                        }));
+                }
                 return;
             }
-            Dialogs.showError(this, getString(R.string.state_error),
-                    result.errorCode() + ": " + result.errorMessage());
+            if (isScreenStarted()) {
+                Dialogs.showError(this, getString(R.string.state_error),
+                        result.errorCode() + ": " + result.errorMessage());
+            }
         });
     }
 }

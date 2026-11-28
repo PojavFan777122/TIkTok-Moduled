@@ -1,6 +1,5 @@
 package dev.moduled.manager.ui;
 
-import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
@@ -163,7 +162,8 @@ public final class SettingsActivity extends BaseScreenActivity {
     }
 
     private void addThemeOption(MaterialButtonToggleGroup group, ThemeMode mode, int labelRes) {
-        MaterialButton button = new MaterialButton(this);
+        MaterialButton button = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
         // Программным дочерним view нужны явные ID для выбора в группе.
         button.setId(View.generateViewId());
         button.setText(labelRes);
@@ -175,16 +175,6 @@ public final class SettingsActivity extends BaseScreenActivity {
         button.setInsetTop(0);
         button.setInsetBottom(0);
         button.setPadding(dp(2), 0, dp(2), 0);
-        button.setStrokeWidth(dp(1));
-        button.setStrokeColor(themeStateColors(
-                com.google.android.material.R.attr.colorPrimary,
-                com.google.android.material.R.attr.colorOutline));
-        button.setBackgroundTintList(themeStateColors(
-                com.google.android.material.R.attr.colorPrimary,
-                com.google.android.material.R.attr.colorSurface));
-        button.setTextColor(themeStateColors(
-                com.google.android.material.R.attr.colorOnPrimary,
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
         group.addView(button, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
     }
@@ -202,13 +192,6 @@ public final class SettingsActivity extends BaseScreenActivity {
 
     private MaterialCardView sectionCard() {
         MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainer));
-        card.setRadius(dp(20));
-        card.setCardElevation(0);
-        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
-        card.setStrokeWidth(dp(1));
-        card.setUseCompatPadding(false);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(12);
@@ -237,9 +220,4 @@ public final class SettingsActivity extends BaseScreenActivity {
         return params;
     }
 
-    private ColorStateList themeStateColors(int checkedAttribute, int uncheckedAttribute) {
-        return new ColorStateList(
-                new int[][] {{android.R.attr.state_checked}, {}},
-                new int[] {themeColor(checkedAttribute), themeColor(uncheckedAttribute)});
-    }
 }

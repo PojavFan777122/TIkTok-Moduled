@@ -105,7 +105,16 @@
 
     <style name="Widget.Moduled.Button" parent="Widget.Material3.Button.TonalButton">
         <item name="android:minHeight">52dp</item>
-        <item name="cornerRadius">16dp</item>
+    </style>
+
+    <style name="ThemeOverlay.Moduled.Button.Text" parent="ThemeOverlay.Material3">
+        <item name="materialButtonStyle">@style/Widget.Material3.Button.TextButton</item>
+    </style>
+    <style name="ThemeOverlay.Moduled.Button.Outlined" parent="ThemeOverlay.Material3">
+        <item name="materialButtonStyle">@style/Widget.Material3.Button.OutlinedButton</item>
+    </style>
+    <style name="ThemeOverlay.Moduled.Button.Filled" parent="ThemeOverlay.Material3">
+        <item name="materialButtonStyle">@style/Widget.Material3.Button</item>
     </style>
 
     <style name="Widget.Moduled.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">

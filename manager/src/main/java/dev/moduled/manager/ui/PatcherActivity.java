@@ -1,23 +1,26 @@
 package dev.moduled.manager.ui;
 
 import android.content.Intent;
-import android.content.res.ColorStateList;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.OpenableColumns;
 import android.text.InputType;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
 import dev.moduled.core.Hashing;
+import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
 import dev.moduled.manager.AppExecutors;
 import dev.moduled.manager.R;
@@ -57,9 +60,9 @@ public final class PatcherActivity extends BaseScreenActivity {
     private static final int REQUEST_PICK_KEYSTORE = 4102;
 
     private LinearLayout column;
-    private CheckBox abiArm64;
-    private CheckBox abiArmV7;
-    private CheckBox abiX86_64;
+    private MaterialCheckBox abiArm64;
+    private MaterialCheckBox abiArmV7;
+    private MaterialCheckBox abiX86_64;
     private MaterialButton planButton;
     private MaterialButton patchButton;
     private TextView signingStatus;
@@ -76,54 +79,152 @@ public final class PatcherActivity extends BaseScreenActivity {
     private File payloadDex;
     private File payloadNativeRoot;
     private SigningKeys.Loaded signingKey;
-    private int signingGeneration;
-    private int apkSelectionGeneration;
-    private int planGeneration;
+    private volatile int signingGeneration;
+    private volatile int apkSelectionGeneration;
+    private volatile int planGeneration;
+    private boolean screenDestroyed;
 
     @Override
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_patcher);
         column = scrollContent();
 
-        column.addView(body(getString(R.string.patcher_original_untouched)));
-        column.addView(title(getString(R.string.patcher_signing_title)));
-        signingStatus = body(getString(R.string.patcher_signing_loading));
-        signingStatus.setContentDescription(
-                getString(R.string.patcher_signing_status_content_description));
-        column.addView(signingStatus);
-        column.addView(body(getString(R.string.patcher_signature_note)));
-        column.addView(button(getString(R.string.patcher_signing_import), v -> pickSigningKeystore()));
-        column.addView(button(getString(R.string.patcher_pick_apk), v -> pickApk()));
+        LinearLayout apkSection = addPatcherSection(
+                getString(R.string.patcher_section_apk));
+        TextView originalNote = body(getString(R.string.patcher_original_untouched));
+        originalNote.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        apkSection.addView(originalNote);
+        TextView apkFormatNote = body(getString(R.string.patcher_apk_format_note));
+        apkFormatNote.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        apkSection.addView(apkFormatNote);
+        MaterialButton pickApkButton = patcherOutlinedButton(
+                getString(R.string.patcher_pick_apk), v -> pickApk());
+        apkSection.addView(pickApkButton);
 
-        column.addView(title(getString(R.string.patcher_abi_title)));
+        LinearLayout settingsSection = addPatcherSection(
+                getString(R.string.patcher_section_settings));
+        TextView settingsNote = body(getString(R.string.patcher_settings_note));
+        settingsNote.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        settingsSection.addView(settingsNote);
         abiArm64 = checkBox("arm64-v8a", true);
         abiArmV7 = checkBox("armeabi-v7a", false);
         abiX86_64 = checkBox("x86_64", false);
-        column.addView(abiArm64);
-        column.addView(abiArmV7);
-        column.addView(abiX86_64);
+        settingsSection.addView(abiArm64);
+        settingsSection.addView(abiArmV7);
+        settingsSection.addView(abiX86_64);
 
-        planButton = button(getString(R.string.patcher_plan), v -> buildPlan());
+        planButton = patcherOutlinedButton(getString(R.string.patcher_plan), v -> buildPlan());
         planButton.setEnabled(false);
-        column.addView(planButton);
+        settingsSection.addView(planButton);
 
-        patchButton = button(getString(R.string.patcher_run), v -> confirmAndPatch());
+        LinearLayout signingSection = addPatcherSection(
+                getString(R.string.patcher_section_signing));
+        signingStatus = body(getString(R.string.patcher_signing_loading));
+        signingStatus.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurface));
+        signingStatus.setContentDescription(
+                getString(R.string.patcher_signing_status_content_description));
+        signingSection.addView(signingStatus);
+        TextView signingNote = body(getString(R.string.patcher_signature_note));
+        signingNote.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        signingSection.addView(signingNote);
+        signingSection.addView(patcherTextButton(
+                getString(R.string.patcher_signing_import), v -> pickSigningKeystore()));
+
+        patchButton = patcherFilledButton(getString(R.string.patcher_run), v -> confirmAndPatch());
         patchButton.setEnabled(false);
-        column.addView(patchButton);
+        signingSection.addView(patchButton);
 
-        column.addView(body(getString(R.string.patcher_output_note)));
+        TextView outputNote = body(getString(R.string.patcher_output_note));
+        outputNote.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        signingSection.addView(outputNote);
 
         initializeDefaultSigningKey();
         AppExecutors.get().background(this::preparePayload);
     }
 
-    private CheckBox checkBox(String label, boolean checked) {
-        CheckBox box = new CheckBox(this);
+    @Override
+    protected void onDestroy() {
+        screenDestroyed = true;
+        signingGeneration++;
+        apkSelectionGeneration++;
+        planGeneration++;
+        super.onDestroy();
+    }
+
+    private boolean isScreenActive() {
+        return !screenDestroyed && !isFinishing() && !isDestroyed();
+    }
+
+    private MaterialCheckBox checkBox(String label, boolean checked) {
+        MaterialCheckBox box = new MaterialCheckBox(new ContextThemeWrapper(this,
+                R.style.ThemeOverlay_Moduled_Patcher_CheckBox));
         box.setText(label);
         box.setChecked(checked);
+        box.setUseMaterialThemeColors(true);
         box.setMinHeight(dp(48));
         box.setContentDescription(getString(R.string.patcher_abi_title) + ": " + label);
         return box;
+    }
+
+    private LinearLayout addPatcherSection(String heading) {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerLow));
+        card.setStrokeColor(themeColor(
+                com.google.android.material.R.attr.colorOutlineVariant));
+        card.setStrokeWidth(dp(1));
+        card.setRadius(dp(12));
+        card.setCardElevation(0);
+        card.setUseCompatPadding(false);
+        card.setContentPadding(dp(16), dp(12), dp(16), dp(12));
+
+        LinearLayout section = new LinearLayout(this);
+        section.setOrientation(LinearLayout.VERTICAL);
+        TextView sectionTitle = title(heading);
+        sectionTitle.setPadding(0, 0, 0, dp(8));
+        section.addView(sectionTitle);
+        card.addView(section, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(12);
+        column.addView(card, cardParams);
+        return section;
+    }
+
+    private MaterialButton patcherFilledButton(String text, View.OnClickListener onClick) {
+        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Filled, text, onClick);
+    }
+
+    private MaterialButton patcherOutlinedButton(String text, View.OnClickListener onClick) {
+        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Outlined, text, onClick);
+    }
+
+    private MaterialButton patcherTextButton(String text, View.OnClickListener onClick) {
+        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Text, text, onClick);
+    }
+
+    private MaterialButton patcherButton(int themeOverlay, String text,
+                                         View.OnClickListener onClick) {
+        ContextThemeWrapper context = new ContextThemeWrapper(this, themeOverlay);
+        MaterialButton button = new MaterialButton(context, null,
+                com.google.android.material.R.attr.materialButtonStyle);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setMinHeight(dp(52));
+        button.setOnClickListener(onClick);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        button.setLayoutParams(params);
+        return button;
     }
 
     /**
@@ -144,6 +245,9 @@ public final class PatcherActivity extends BaseScreenActivity {
                 new File(nativeRoot, "armeabi-v7a/libtmoduled-hook.so"));
         boolean ready = ok;
         AppExecutors.get().main(() -> {
+            if (!isScreenActive()) {
+                return;
+            }
             if (ready) {
                 payloadDex = dex;
                 payloadNativeRoot = nativeRoot;
@@ -222,18 +326,35 @@ public final class PatcherActivity extends BaseScreenActivity {
             File work = new File(app().storageRoot(), "patcher-input");
             if (!work.isDirectory() && !work.mkdirs()) {
                 AppExecutors.get().main(() -> {
-                    if (generation == apkSelectionGeneration) {
+                    if (isScreenActive() && generation == apkSelectionGeneration) {
                         showPatcherError("WORKSPACE", "Нет рабочего каталога");
                     }
                 });
                 return;
             }
-            File copy = new File(work, "input-" + System.currentTimeMillis() + ".apk");
+            File partial = null;
+            File copy = null;
             try {
-                copyUri(uri, copy);
+                partial = File.createTempFile("input-", ".apk.part", work);
+                String partialName = partial.getName();
+                copy = new File(work, partialName.substring(0,
+                        partialName.length() - ".part".length()));
+                copyUri(uri, partial, Limits.MAX_APK_FILE_BYTES);
+                if (!partial.renameTo(copy)) {
+                    throw new IOException("Не удалось завершить копирование APK "
+                            + "во внутреннее хранилище");
+                }
             } catch (IOException e) {
+                if (partial != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partial.delete();
+                }
+                if (copy != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    copy.delete();
+                }
                 AppExecutors.get().main(() -> {
-                    if (generation == apkSelectionGeneration) {
+                    if (isScreenActive() && generation == apkSelectionGeneration) {
                         showPatcherError("READ_APK",
                                 "Не удалось прочитать файл: " + e.getMessage());
                     }
@@ -241,15 +362,20 @@ public final class PatcherActivity extends BaseScreenActivity {
                 return;
             }
             Result<ApkAnalysis> analyzed = ApkAnalyzer.analyze(copy);
+            File copiedApk = copy;
             AppExecutors.get().main(() -> {
-                if (generation != apkSelectionGeneration) {
+                if (!isScreenActive() || generation != apkSelectionGeneration) {
+                    //noinspection ResultOfMethodCallIgnored
+                    copiedApk.delete();
                     return;
                 }
                 if (!analyzed.isOk()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    copiedApk.delete();
                     showPatcherError(analyzed.errorCode(), analyzed.errorMessage());
                     return;
                 }
-                selectedApk = copy;
+                selectedApk = copiedApk;
                 analysis = analyzed.value();
                 plan = null;
                 patchButton.setEnabled(false);
@@ -261,18 +387,45 @@ public final class PatcherActivity extends BaseScreenActivity {
         });
     }
 
-    private void copyUri(Uri uri, File target) throws IOException {
-        try (InputStream in = getContentResolver().openInputStream(uri);
-             OutputStream out = new FileOutputStream(target)) {
-            if (in == null) {
-                throw new IOException("content resolver вернул null");
-            }
-            byte[] buffer = new byte[65536];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-            }
+    /** Copies a selected document and rejects providers that silently truncate it. */
+    private void copyUri(Uri uri, File target, long maxBytes) throws IOException {
+        long expectedSize = queryDocumentSize(uri);
+        if (expectedSize > maxBytes) {
+            throw new IOException("Файл больше допустимого размера " + maxBytes
+                    + " байт (источник сообщает " + expectedSize + " байт)");
         }
+        InputStream source;
+        try {
+            source = getContentResolver().openInputStream(uri);
+        } catch (RuntimeException e) {
+            throw new IOException("Нет доступа к выбранному документу: "
+                    + e.getMessage(), e);
+        }
+        if (source == null) {
+            throw new IOException("content resolver вернул null");
+        }
+        try (InputStream in = source; OutputStream out = new FileOutputStream(target)) {
+            DocumentCopySupport.copy(in, out, expectedSize, maxBytes);
+        } catch (RuntimeException e) {
+            throw new IOException("Ошибка чтения выбранного документа: "
+                    + e.getMessage(), e);
+        }
+    }
+
+    /** Returns -1 when a document provider does not publish a reliable size. */
+    private long queryDocumentSize(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[] {OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (index >= 0 && !cursor.isNull(index)) {
+                    return cursor.getLong(index);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Some cloud/document providers do not support metadata queries.
+        }
+        return -1;
     }
 
     private List<Integer> selectedAbis() {
@@ -329,7 +482,7 @@ public final class PatcherActivity extends BaseScreenActivity {
             Result<PatchPlan> planned = engine.plan(selectedApk, profileFor(analysis), abis,
                     null, selectedSigningKey.fingerprint, null);
             AppExecutors.get().main(() -> {
-                if (generation != planGeneration) {
+                if (!isScreenActive() || generation != planGeneration) {
                     return;
                 }
                 if (!planned.isOk()) {
@@ -399,6 +552,9 @@ public final class PatcherActivity extends BaseScreenActivity {
             Result<PatchOutcome> patched = engine.patch(plan, selectedApk, selectedSigningKey,
                     outputName, publicDir);
             AppExecutors.get().main(() -> {
+                if (!isScreenActive()) {
+                    return;
+                }
                 planButton.setEnabled(true);
                 hideRunningStatus();
                 if (!patched.isOk()) {
@@ -430,7 +586,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                     keyDir, SigningKeys.DEFAULT_ALIAS,
                     SigningProfile.Kind.DEVELOPMENT_SELF_SIGNED);
             AppExecutors.get().main(() -> {
-                if (generation != signingGeneration || signingKey != null) {
+                if (!isScreenActive() || generation != signingGeneration || signingKey != null) {
                     return;
                 }
                 if (!result.isOk()) {
@@ -484,24 +640,46 @@ public final class PatcherActivity extends BaseScreenActivity {
         AppExecutors.get().background(() -> {
             File keyDir = new File(app().storageRoot(), "keys");
             File target = new File(keyDir, "imported-signing-keystore");
-            File temporary = new File(keyDir, "imported-signing-keystore.tmp");
+            File temporary = null;
             try {
                 if (!keyDir.isDirectory() && !keyDir.mkdirs()) {
                     throw new IOException("Не удалось создать внутренний каталог ключей");
                 }
-                copyUri(uri, temporary);
-                if (target.isFile() && !target.delete()) {
-                    throw new IOException("Не удалось заменить ранее импортированный keystore");
-                }
-                if (!temporary.renameTo(target)) {
-                    throw new IOException("Не удалось сохранить keystore во внутреннем хранилище");
-                }
-                AppExecutors.get().main(() -> promptKeystorePasswords(target, generation));
+                temporary = File.createTempFile("imported-signing-keystore-", ".tmp", keyDir);
+                copyUri(uri, temporary, 64L * 1024 * 1024);
+                File copiedKeystore = temporary;
+                AppExecutors.get().main(() -> {
+                    if (!isScreenActive() || generation != signingGeneration) {
+                        //noinspection ResultOfMethodCallIgnored
+                        copiedKeystore.delete();
+                        return;
+                    }
+                    if (target.isFile() && !target.delete()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        copiedKeystore.delete();
+                        showPatcherError("KEYSTORE_IMPORT",
+                                "Не удалось заменить ранее импортированный keystore");
+                        return;
+                    }
+                    if (!copiedKeystore.renameTo(target)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        copiedKeystore.delete();
+                        showPatcherError("KEYSTORE_IMPORT",
+                                "Не удалось сохранить keystore во внутреннее хранилище");
+                        return;
+                    }
+                    promptKeystorePasswords(target, generation);
+                });
             } catch (IOException e) {
-                //noinspection ResultOfMethodCallIgnored
-                temporary.delete();
-                AppExecutors.get().main(() -> showPatcherError("KEYSTORE_IMPORT",
-                        e.getMessage()));
+                if (temporary != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    temporary.delete();
+                }
+                AppExecutors.get().main(() -> {
+                    if (isScreenActive() && generation == signingGeneration) {
+                        showPatcherError("KEYSTORE_IMPORT", e.getMessage());
+                    }
+                });
             }
         });
     }
@@ -553,7 +731,7 @@ public final class PatcherActivity extends BaseScreenActivity {
         AppExecutors.get().background(() -> {
             Result<List<String>> aliases = SigningKeys.aliases(keystore, storePassword);
             AppExecutors.get().main(() -> {
-                if (generation != signingGeneration) {
+                if (!isScreenActive() || generation != signingGeneration) {
                     Arrays.fill(storePassword, '\0');
                     Arrays.fill(keyPassword, '\0');
                     return;
@@ -599,7 +777,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                 Arrays.fill(keyPassword, '\0');
             }
             AppExecutors.get().main(() -> {
-                if (generation != signingGeneration) {
+                if (!isScreenActive() || generation != signingGeneration) {
                     return;
                 }
                 if (!loaded.isOk()) {
@@ -748,7 +926,7 @@ public final class PatcherActivity extends BaseScreenActivity {
             card.setStrokeColor(themeColor(
                     com.google.android.material.R.attr.colorOutlineVariant));
             card.setStrokeWidth(dp(1));
-            card.setRadius(dp(16));
+            card.setRadius(dp(12));
             card.setCardElevation(0);
             card.setUseCompatPadding(false);
             card.setContentPadding(dp(8), dp(4), dp(8), dp(8));
@@ -756,17 +934,13 @@ public final class PatcherActivity extends BaseScreenActivity {
             LinearLayout inner = new LinearLayout(PatcherActivity.this);
             inner.setOrientation(LinearLayout.VERTICAL);
 
-            toggle = new MaterialButton(PatcherActivity.this);
-            toggle.setAllCaps(false);
+            toggle = patcherTextButton("", v -> setExpanded(!expanded));
             toggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             toggle.setMinHeight(dp(52));
             toggle.setInsetTop(0);
             toggle.setInsetBottom(0);
             toggle.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
             toggle.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
-            toggle.setBackgroundTintList(ColorStateList.valueOf(themeColor(
-                    com.google.android.material.R.attr.colorSurfaceContainerHigh)));
-            toggle.setOnClickListener(v -> setExpanded(!expanded));
             inner.addView(toggle, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -779,7 +953,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             copy = clipboardLabel == null ? null
-                    : button(getString(R.string.patcher_copy_report),
+                    : patcherTextButton(getString(R.string.patcher_copy_report),
                     v -> Clipboard.copyText(PatcherActivity.this, clipboardLabel, reportText));
             if (copy != null) {
                 copy.setContentDescription(getString(

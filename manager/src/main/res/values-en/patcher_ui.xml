@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="patcher_section_apk">APK</string>
+    <string name="patcher_section_settings">Settings</string>
+    <string name="patcher_section_signing">Signing</string>
+    <string name="patcher_settings_note">Choose one or more architectures to include.</string>
+    <string name="patcher_apk_format_note">A single base APK is required; split APKs and .apks files are not supported.</string>
+
     <string name="patcher_signing_ready_default">Automatic signing key ready</string>
     <string name="patcher_signing_ready_external">Custom signing key ready</string>
     <string name="patcher_signing_unavailable">Signing key unavailable</string>

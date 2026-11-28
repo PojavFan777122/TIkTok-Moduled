@@ -1,10 +1,9 @@
 package dev.moduled.manager.ui;
 
 import android.content.Intent;
-import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -64,20 +63,18 @@ public final class ModulesActivity extends BaseScreenActivity {
     }
 
     private MaterialCardView actionPanel() {
-        MaterialCardView card = surfaceCard();
+        MaterialCardView card = filledCard();
         LinearLayout inner = vertical();
         inner.setPadding(dp(16), dp(14), dp(16), dp(10));
         inner.addView(cardTitle(getString(R.string.screen_modules)));
-        inner.addView(button(getString(R.string.modules_install_file), v -> pickModuleFile()));
+        inner.addView(outlinedButton(getString(R.string.modules_install_file),
+                v -> pickModuleFile()));
         inner.addView(textButton(getString(R.string.modules_install_bundled),
-                v -> showBundledDialog(), themeColor(
-                        com.google.android.material.R.attr.colorPrimary)));
+                v -> showBundledDialog(), false));
         inner.addView(textButton(getString(R.string.modules_disable_all),
-                v -> confirmDisableAll(), themeColor(
-                        com.google.android.material.R.attr.colorError)));
+                v -> confirmDisableAll(), true));
         inner.addView(textButton(getString(R.string.modules_restart_host),
-                v -> restartHost(), themeColor(
-                        com.google.android.material.R.attr.colorPrimary)));
+                v -> restartHost(), false));
         card.addView(inner);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -148,7 +145,7 @@ public final class ModulesActivity extends BaseScreenActivity {
         if (record.pendingApply(generation)) {
             inner.addView(body("⏳ " + getString(R.string.modules_pending_apply)));
         }
-        inner.addView(button(getString(R.string.screen_module_card),
+        inner.addView(outlinedButton(getString(R.string.screen_module_card),
                 v -> startActivity(ModuleDetailActivity.intent(this, record.id()))));
 
         card.addView(inner, new ViewGroup.LayoutParams(
@@ -161,15 +158,25 @@ public final class ModulesActivity extends BaseScreenActivity {
     }
 
     private MaterialCardView surfaceCard() {
-        MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainer));
-        card.setRadius(dp(20));
-        card.setCardElevation(0);
-        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
-        card.setStrokeWidth(dp(1));
-        card.setUseCompatPadding(false);
-        return card;
+        return new MaterialCardView(this);
+    }
+
+    private MaterialCardView filledCard() {
+        return new MaterialCardView(this, null,
+                com.google.android.material.R.attr.materialCardViewFilledStyle);
+    }
+
+    private MaterialButton outlinedButton(String text, View.OnClickListener listener) {
+        MaterialButton action = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        action.setText(text);
+        action.setMinHeight(dp(52));
+        action.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        action.setLayoutParams(params);
+        return action;
     }
 
     private LinearLayout vertical() {
@@ -185,15 +192,16 @@ public final class ModulesActivity extends BaseScreenActivity {
         return view;
     }
 
-    private MaterialButton textButton(String text, View.OnClickListener listener, int textColor) {
-        MaterialButton action = new MaterialButton(this);
+    private MaterialButton textButton(String text, View.OnClickListener listener,
+                                      boolean destructive) {
+        MaterialButton action = new MaterialButton(new ContextThemeWrapper(this,
+                R.style.ThemeOverlay_Moduled_Button_Text));
         action.setText(text);
         action.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         action.setMinHeight(dp(48));
-        action.setInsetTop(0);
-        action.setInsetBottom(0);
-        action.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
-        action.setTextColor(textColor);
+        if (destructive) {
+            action.setTextColor(themeColor(com.google.android.material.R.attr.colorError));
+        }
         action.setOnClickListener(listener);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
