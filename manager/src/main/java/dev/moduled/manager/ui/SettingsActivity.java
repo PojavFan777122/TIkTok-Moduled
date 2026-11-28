@@ -21,6 +21,16 @@ public final class SettingsActivity extends BaseScreenActivity {
     private boolean applying;
 
     @Override
+    protected boolean showsUpNavigation() {
+        return false;
+    }
+
+    @Override
+    protected int bottomNavigationSelection() {
+        return R.id.navigation_settings;
+    }
+
+    @Override
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_settings);
         LinearLayout column = scrollContent();

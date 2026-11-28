@@ -20,8 +20,22 @@
 
     <!-- Главное -->
     <string name="main_bridge_title">Мост менеджер ↔ runtime</string>
+    <string name="main_subtitle">Панель управления модулями</string>
+    <string name="main_hero_eyebrow">TIKTOK-MODULED</string>
+    <string name="main_hero_title">Модули под контролем</string>
+    <string name="main_hero_description">Патчите APK, подключайте модули и проверяйте состояние runtime в одном месте.</string>
+    <string name="main_bridge_badge">ГОТОВ</string>
+    <string name="main_your_modules">Ваши модули</string>
+    <string name="main_explore">Разделы</string>
+    <string name="main_metric_installed">Установлено</string>
+    <string name="main_metric_enabled">Включено</string>
+    <string name="main_modules_supporting">Управление установленными модулями</string>
+    <string name="main_catalog_supporting">Найдите новые модули в каталоге</string>
+    <string name="main_access_supporting">Разрешения и изменения APK</string>
+    <string name="main_diagnostics_supporting">Журналы, сбои и safe mode</string>
     <string name="main_bridge_ready">Мост зарегистрирован: %1$s</string>
     <string name="main_bridge_unknown">Мост не зарегистрирован</string>
+    <string name="main_state_unavailable">Состояние модулей недоступно</string>
     <string name="main_snapshot_age">Снимок: поколение %1$d, возраст %2$s</string>
     <string name="main_snapshot_none">Снимок ещё не публиковался</string>
     <string name="main_snapshot_stale">Снимок устарел (старше 24 часов): %1$s</string>

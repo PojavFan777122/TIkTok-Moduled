@@ -1,14 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      Настоящий MD3 (ТЗ §21.1): Material3 DayNight + динамические цвета
-      применяются через ThemeApplier/DynamicColors на Android 12+.
-      Светлая и тёмная схемы обязательны и обеспечиваются DayNight-родителем.
+      Material3 semantic roles are deliberately wired to the palette exported
+      by standalone-ui. The palette has matching values-night resources, so
+      these references remain shared while still changing with night mode.
     -->
-    <style name="Theme.Moduled" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.Moduled" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/moduled_primary</item>
+        <item name="colorOnPrimary">@color/moduled_on_primary</item>
+        <item name="colorPrimaryContainer">@color/moduled_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/moduled_on_primary_container</item>
+        <item name="colorPrimaryInverse">@color/moduled_primary_container</item>
+        <item name="colorPrimaryFixed">@color/moduled_primary_container</item>
+        <item name="colorPrimaryFixedDim">@color/moduled_primary</item>
+        <item name="colorOnPrimaryFixed">@color/moduled_on_primary_container</item>
+        <item name="colorOnPrimaryFixedVariant">@color/moduled_primary</item>
+        <item name="colorSecondary">@color/moduled_secondary</item>
+        <item name="colorOnSecondary">@color/moduled_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/moduled_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/moduled_on_secondary_container</item>
+        <item name="colorSecondaryFixed">@color/moduled_secondary_container</item>
+        <item name="colorSecondaryFixedDim">@color/moduled_secondary</item>
+        <item name="colorOnSecondaryFixed">@color/moduled_on_secondary_container</item>
+        <item name="colorOnSecondaryFixedVariant">@color/moduled_secondary</item>
+        <item name="colorTertiary">@color/moduled_tertiary</item>
+        <item name="colorOnTertiary">@color/moduled_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/moduled_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/moduled_on_tertiary_container</item>
+        <item name="colorTertiaryFixed">@color/moduled_tertiary_container</item>
+        <item name="colorTertiaryFixedDim">@color/moduled_tertiary</item>
+        <item name="colorOnTertiaryFixed">@color/moduled_on_tertiary_container</item>
+        <item name="colorOnTertiaryFixedVariant">@color/moduled_tertiary</item>
+        <item name="colorError">@color/moduled_error</item>
+        <item name="colorOnError">@color/moduled_on_error</item>
+        <item name="colorErrorContainer">@color/moduled_error_container</item>
+        <item name="colorOnErrorContainer">@color/moduled_on_error_container</item>
+        <item name="android:colorBackground">@color/moduled_background</item>
+        <item name="android:windowBackground">@color/moduled_background</item>
+        <item name="colorOnBackground">@color/moduled_on_background</item>
+        <item name="colorSurface">@color/moduled_surface</item>
+        <item name="colorOnSurface">@color/moduled_on_surface</item>
+        <item name="colorOnSurfaceInverse">@color/moduled_surface</item>
+        <item name="colorSurfaceVariant">@color/moduled_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/moduled_on_surface_variant</item>
+        <item name="colorSurfaceBright">@color/moduled_surface</item>
+        <item name="colorSurfaceDim">@color/moduled_surface_variant</item>
+        <item name="colorSurfaceContainer">@color/moduled_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/moduled_surface_variant</item>
+        <item name="colorSurfaceContainerHighest">@color/moduled_surface_variant</item>
+        <item name="colorSurfaceContainerLow">@color/moduled_surface</item>
+        <item name="colorSurfaceContainerLowest">@color/moduled_background</item>
+        <item name="colorSurfaceInverse">@color/moduled_on_surface</item>
+        <item name="colorOutline">@color/moduled_outline</item>
+        <item name="colorOutlineVariant">@color/moduled_surface_variant</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 
     <style name="Widget.Moduled.SectionTitle" parent="TextAppearance.Material3.TitleMedium">
@@ -19,8 +67,38 @@
 
     <style name="Widget.Moduled.Body" parent="TextAppearance.Material3.BodyMedium" />
 
+    <style name="TextAppearance.Moduled.Body" parent="TextAppearance.Material3.BodyMedium" />
+
     <style name="Widget.Moduled.MonoBody" parent="TextAppearance.Material3.BodySmall">
         <item name="android:fontFamily">monospace</item>
         <item name="android:typeface">monospace</item>
+    </style>
+
+    <style name="TextAppearance.Moduled.HeroEyebrow" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textColor">@color/moduled_primary</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.08</item>
+    </style>
+
+    <style name="TextAppearance.Moduled.HeroTitle" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Moduled.CardTitle" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Moduled.StatusLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Moduled.MetricValue" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Moduled.SectionHeading" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textColor">@color/moduled_on_surface</item>
+        <item name="android:textStyle">bold</item>
     </style>
 </resources>

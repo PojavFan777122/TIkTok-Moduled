@@ -49,6 +49,16 @@ public final class CatalogActivity extends BaseScreenActivity {
     private final boolean[] cancelFlag = new boolean[1];
     private final Map<String, List<SourceEntry>> merged = new LinkedHashMap<>();
 
+    @Override
+    protected boolean showsUpNavigation() {
+        return false;
+    }
+
+    @Override
+    protected int bottomNavigationSelection() {
+        return R.id.navigation_catalog;
+    }
+
     /** Запись каталога с указанием источника: нужна для выбора при дублях ID. */
     private static final class SourceEntry {
         final RepositoryStore.Source source;

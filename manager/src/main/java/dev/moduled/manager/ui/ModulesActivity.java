@@ -37,6 +37,16 @@ public final class ModulesActivity extends BaseScreenActivity {
     private LinearLayout column;
 
     @Override
+    protected boolean showsUpNavigation() {
+        return false;
+    }
+
+    @Override
+    protected int bottomNavigationSelection() {
+        return R.id.navigation_modules;
+    }
+
+    @Override
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_modules);
         column = scrollContent();
