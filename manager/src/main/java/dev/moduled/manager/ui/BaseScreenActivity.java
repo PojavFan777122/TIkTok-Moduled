@@ -302,7 +302,7 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
         bar.setAnchorView(navigationCard);
         View view = bar.getView();
         view.setBackgroundTintList(ColorStateList.valueOf(
-                themeColor(com.google.android.material.R.attr.colorInverseSurface)));
+                themeColor(com.google.android.material.R.attr.colorSurfaceInverse)));
         view.setAlpha(0f);
         bar.show();
         view.animate().alpha(1f).setDuration(Motion.MEDIUM_2).start();
@@ -317,7 +317,7 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
                 });
         bar.setAnchorView(navigationCard);
         bar.getView().setBackgroundTintList(ColorStateList.valueOf(
-                themeColor(com.google.android.material.R.attr.colorInverseSurface)));
+                themeColor(com.google.android.material.R.attr.colorSurfaceInverse)));
         bar.show();
     }
 

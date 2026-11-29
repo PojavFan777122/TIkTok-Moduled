@@ -146,7 +146,7 @@ public final class MainActivity extends BaseScreenActivity {
         return card;
     }
 
-    private LinearLayout sectionHeader(String label) {
+    private TextView sectionHeader(String label) {
         TextView heading = Widgets.sectionHeader(this, label);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
