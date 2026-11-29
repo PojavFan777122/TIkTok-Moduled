@@ -663,6 +663,11 @@ final class ZipEntrySupport {
                     return Result.fail("APK_ENTRY_TOO_LARGE",
                             "Запись " + entry.getName() + " больше " + limit + " байт");
                 }
+                if (declared >= 0 && total > declared) {
+                    // Данные не совпадают с объявленным размером: значит, смещение
+                    // локального заголовка определено неверно — пробуем иначе.
+                    return null;
+                }
                 Result<Void> withinBudget = budget == null
                         ? Result.ok(null) : budget.consume(read, entry);
                 if (!withinBudget.isOk()) {
@@ -728,6 +733,9 @@ final class ZipEntrySupport {
                     if (total > limit) {
                         return Result.fail("APK_ENTRY_TOO_LARGE",
                                 "Запись " + entry.getName() + " больше " + limit + " байт");
+                    }
+                    if (declared >= 0 && total > declared) {
+                        return null;
                     }
                     Result<Void> withinBudget = budget == null
                             ? Result.ok(null) : budget.consume(read, entry);

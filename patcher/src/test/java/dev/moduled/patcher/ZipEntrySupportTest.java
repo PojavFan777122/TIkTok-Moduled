@@ -81,7 +81,7 @@ public class ZipEntrySupportTest {
     @Test
     public void recoversEntryWhenCentralDirectoryCompressedSizeIsShort() throws Exception {
         byte[] content = patterned(48 * 1024);
-        File zipFile = createZip("native.so", ZipEntry.DEFLATED, content);
+        File zipFile = createZip("native.so", "native.zip", ZipEntry.DEFLATED, content);
         shortCentralDirectoryCompressedSize(zipFile, 2);
 
         try (ZipFile zip = new ZipFile(zipFile)) {
@@ -104,7 +104,7 @@ public class ZipEntrySupportTest {
     @Test
     public void recoversEntryWhenLocalHeaderSizeIsShortToo() throws Exception {
         byte[] content = patterned(40 * 1024);
-        File zipFile = createZip("lib/arm64-v8a/libfdk.so", ZipEntry.DEFLATED, content);
+        File zipFile = createZip("lib/arm64-v8a/libfdk.so", "libfdk.zip", ZipEntry.DEFLATED, content);
         shortCentralDirectoryCompressedSize(zipFile, 3);
         shortLocalHeaderCompressedSize(zipFile, 3);
 
@@ -185,12 +185,17 @@ public class ZipEntrySupportTest {
     }
 
     private File createZip(String name, int method, byte[] content) throws Exception {
-        File file = folder.newFile(name + ".zip");
+        return createZip(name, name + ".zip", method, content);
+    }
+
+    private File createZip(String entryName, String fileName, int method, byte[] content)
+            throws Exception {
+        File file = folder.newFile(fileName);
         try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(file))) {
             if (method == ZipEntry.STORED) {
-                addStored(out, name, content);
+                addStored(out, entryName, content);
             } else {
-                ZipEntry entry = new ZipEntry(name);
+                ZipEntry entry = new ZipEntry(entryName);
                 entry.setMethod(method);
                 out.putNextEntry(entry);
                 out.write(content);
