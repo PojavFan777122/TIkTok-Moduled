@@ -5,7 +5,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
-import android.view.ContextThemeWrapper;
 import android.view.MenuItem;
 import android.view.ViewGroup;
 import android.widget.EditText;

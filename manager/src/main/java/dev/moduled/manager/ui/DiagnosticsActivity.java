@@ -64,6 +64,7 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
         renderRuntimeLog();
         renderCrashReports();
         renderB001();
+        Motion.enterChildren(column, 0L, Motion.STAGGER);
     }
 
     private MaterialCardView restartNotice() {
