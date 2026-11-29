@@ -1,11 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Каталог и репозитории: сеть нужна только по явному действию пользователя (§13.2). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Установка готового APK из патчера: файл отдаётся установщику через FileProvider. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!--
+      Патчер публикует готовый APK в /storage/emulated/0/tmoduled (§20.4).
+      На Android 11+ scoped storage разрешает эту запись только с доступом
+      «Все файлы»; без него APK сохраняется в app-specific каталог, поэтому
+      разрешение запрашивается отдельно и необязательно.
+    -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
 
     <!--
       Мост менеджер ↔ runtime (ТЗ §20.1): signature-permission, поэтому доступ

@@ -2,6 +2,12 @@
 <resources>
     <string name="patcher_section_apk">APK</string>
     <string name="patcher_section_settings">Settings</string>
+    <string name="patcher_error_sign_failed">Could not sign the APK. See the log below for details.</string>
+    <string name="patcher_error_output_unwritable">The output folder is not writable — Android denied access. See the log below.</string>
+    <string name="patcher_error_generic">The patch did not finish: see the log below.</string>
+    <string name="patcher_all_files_hint">The APK is saved to the app folder: Android blocks writing to /storage/emulated/0 without "All files" access.</string>
+    <string name="patcher_all_files_hint_action">Allow</string>
+    <string name="patcher_all_files_hint_settings_missing">Access settings are not available on this device</string>
     <string name="patcher_section_signing">Signing</string>
     <string name="patcher_settings_note">Choose one or more architectures to include.</string>
     <string name="patcher_apk_format_note">A single base APK is required; split APKs and .apks files are not supported.</string>

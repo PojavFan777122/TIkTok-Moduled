@@ -324,11 +324,8 @@ public final class PatcherEngine {
                 return Result.fail(key.errorCode(), key.errorMessage());
             }
             report(progress, 82, "Подпись APK");
-            if (!outputDirectory.isDirectory() && !outputDirectory.mkdirs()) {
-                return Result.fail("PATCH_NO_OUTDIR",
-                        "Не удалось создать каталог публикации: " + outputDirectory);
-            }
-            signed = new File(outputDirectory, outputName + ".tmp");
+            // Подпись идёт во внутренний рабочий каталог: писать напрямую в
+            // общую папку нельзя — на Android 10+ scoped storage отдаёт EPERM.
             Result<Void> signResult = sign(unsigned, signed, key.value());
             if (!signResult.isOk()) {
                 return Result.fail(signResult.errorCode(), signResult.errorMessage());
@@ -343,14 +340,10 @@ public final class PatcherEngine {
 
             report(progress, 96, "Публикация результата");
             File published = new File(outputDirectory, outputName);
-            // Публикация только после всех проверок (§7.1): атомарный move в том
-            // же каталоге — без повторного копирования готового 200-МБ файла.
-            try {
-                Files.move(signed.toPath(), published.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException atomicUnsupported) {
-                Files.move(signed.toPath(), published.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
+            // Публикация только после всех проверок (§7.1).
+            Result<Void> publishResult = publish(signed, published);
+            if (!publishResult.isOk()) {
+                return Result.fail(publishResult.errorCode(), publishResult.errorMessage());
             }
             String publishedHash;
             try (FileInputStream publishedInput = new FileInputStream(published)) {
@@ -478,6 +471,41 @@ public final class PatcherEngine {
             }
         }
         return Result.ok(entries);
+    }
+
+    /**
+     * Публикация готового APK: переименование (быстро, если каталог на той же
+     * файловой системе) или копирование. Если каталог недоступен для записи —
+     * возвращается {@code PATCH_OUTPUT_UNWRITABLE}, чтобы UI предложил другую
+     * папку (scoped storage на Android 10+ запрещает запись в /storage/emulated/0).
+     */
+    private static Result<Void> publish(File signed, File published) {
+        File directory = published.getParentFile();
+        try {
+            if (directory != null && !directory.isDirectory()) {
+                //noinspection ResultOfMethodCallIgnored
+                directory.mkdirs();
+            }
+            Files.move(signed.toPath(), published.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            return Result.ok(null);
+        } catch (IOException moveFailed) {
+            try {
+                Files.copy(signed.toPath(), published.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+                //noinspection ResultOfMethodCallIgnored
+                signed.delete();
+                return Result.ok(null);
+            } catch (IOException copyFailed) {
+                //noinspection ResultOfMethodCallIgnored
+                published.delete();
+                return Result.fail("PATCH_OUTPUT_UNWRITABLE",
+                        "Не удалось сохранить APK в " + directory + ": "
+                                + copyFailed.getClass().getSimpleName()
+                                + (copyFailed.getMessage() == null
+                                        ? "" : ": " + copyFailed.getMessage()));
+            }
+        }
     }
 
     /**

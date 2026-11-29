@@ -851,6 +851,8 @@ public final class PatcherActivity extends BaseScreenActivity {
     }
 
     /** Одна кнопка «Патчить»: план строится автоматически, без отдельного шага. */
+    private boolean allFilesHintShown;
+
     private void startPatch() {
         SigningKeys.Loaded selectedSigningKey = signingKey;
         if (analysis == null || selectedApk == null) {
@@ -864,6 +866,7 @@ public final class PatcherActivity extends BaseScreenActivity {
             fail("PAYLOAD", getString(R.string.patcher_payload_missing));
             return;
         }
+        maybeOfferAllFilesAccess();
         final int generation = ++patchGeneration;
         setBusy(true);
         resetLog();
@@ -905,6 +908,11 @@ public final class PatcherActivity extends BaseScreenActivity {
                 return;
             }
             File publicDir = publicOutputDir();
+            AppExecutors.get().main(() -> {
+                if (isScreenActive() && generation == patchGeneration) {
+                    appendLog("Папка результата: " + publicDir);
+                }
+            });
             String outputName = currentAnalysis.packageId + "-tmoduled-v"
                     + currentAnalysis.versionName + ".apk";
             Result<PatchOutcome> patched = engine.patch(plan, apk, selectedSigningKey,
@@ -971,10 +979,17 @@ public final class PatcherActivity extends BaseScreenActivity {
                 || "APK_NO_PACKAGE".equals(code)) {
             return getString(R.string.patcher_error_apk_manifest);
         }
+        if ("SIGN_FAILED".equals(code)) {
+            return getString(R.string.patcher_error_sign_failed);
+        }
+        if ("PATCH_OUTPUT_UNWRITABLE".equals(code)
+                || "PATCH_NO_OUTDIR".equals(code)) {
+            return getString(R.string.patcher_error_output_unwritable);
+        }
         if (code != null && code.startsWith("APK_")) {
             return getString(R.string.patcher_error_apk_invalid);
         }
-        return getString(R.string.patcher_failed);
+        return getString(R.string.patcher_error_generic);
     }
 
     private String redactSensitiveDetail(String detail) {
@@ -1244,13 +1259,79 @@ public final class PatcherActivity extends BaseScreenActivity {
 
     // --- Публикация и отчёты --------------------------------------------------
 
+    /**
+     * Android 11+ разрешает запись в /storage/emulated/0 только с доступом
+     * «Все файлы». Без него патч работает (APK уходит в app-specific каталог),
+     * но об этом стоит сказать один раз и дать кнопку на настройки.
+     */
+    private void maybeOfferAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || allFilesHintShown) {
+            return;
+        }
+        if (Environment.isExternalStorageManager()) {
+            return;
+        }
+        File shared = new File(Environment.getExternalStorageDirectory(), "tmoduled");
+        if (isWritableDirectory(shared)) {
+            return;
+        }
+        allFilesHintShown = true;
+        snack(getString(R.string.patcher_all_files_hint),
+                getString(R.string.patcher_all_files_hint_action), () -> {
+                    try {
+                        startActivity(new Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        try {
+                            startActivity(new Intent(
+                                    Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        } catch (android.content.ActivityNotFoundException ignored) {
+                            snack(getString(R.string.patcher_all_files_hint_settings_missing));
+                        }
+                    }
+                });
+    }
+
+    /**
+     * Каталог, куда публикуется готовый APK. На Android 10+ scoped storage
+     * запрещает запись в /storage/emulated/0 без разрешения «Все файлы»:
+     * поэтому каталог проверяется реальной записью, а при отказе берётся
+     * app-specific папка (она видна установщику через FileProvider).
+     */
     private File publicOutputDir() {
         File shared = new File(Environment.getExternalStorageDirectory(), "tmoduled");
-        if (shared.isDirectory() || shared.mkdirs()) {
+        if (isWritableDirectory(shared)) {
             return shared;
         }
-        File fallback = getExternalFilesDir("tmoduled");
-        return fallback != null ? fallback : new File(app().storageRoot(), "out");
+        File appSpecific = getExternalFilesDir("tmoduled");
+        if (appSpecific != null && isWritableDirectory(appSpecific)) {
+            return appSpecific;
+        }
+        File internal = new File(app().storageRoot(), "out");
+        isWritableDirectory(internal);
+        return internal;
+    }
+
+    /** Проверяет каталог настоящей записью: `mkdirs()` на scoped storage врёт. */
+    private boolean isWritableDirectory(File directory) {
+        if (directory == null) {
+            return false;
+        }
+        try {
+            if (!directory.isDirectory() && !directory.mkdirs()) {
+                return false;
+            }
+            File probe = new File(directory, ".write-probe-" + System.nanoTime());
+            try (java.io.FileOutputStream ignored = new java.io.FileOutputStream(probe)) {
+                ignored.write(0);
+            }
+            //noinspection ResultOfMethodCallIgnored
+            probe.delete();
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     private void saveLastPatchReport(PatchOutcome outcome) {
