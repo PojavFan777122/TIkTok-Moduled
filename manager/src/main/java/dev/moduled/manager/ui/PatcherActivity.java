@@ -1,6 +1,10 @@
 package dev.moduled.manager.ui;
 
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -18,6 +22,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -69,6 +74,11 @@ public final class PatcherActivity extends BaseScreenActivity {
     private static final int REQUEST_PICK_APK = 4101;
     private static final int REQUEST_PICK_KEYSTORE = 4102;
     private static final int MAX_LOG_LINES = 4000;
+    /** Результат установки из сессии {@code PackageInstaller}. */
+    private static final String ACTION_INSTALL_RESULT =
+            "dev.moduled.manager.action.INSTALL_RESULT";
+
+    private BroadcastReceiver installResultReceiver;
 
     private LinearLayout column;
     private MaterialCardView progressCard;
@@ -126,6 +136,14 @@ public final class PatcherActivity extends BaseScreenActivity {
         signingGeneration++;
         apkSelectionGeneration++;
         patchGeneration++;
+        if (installResultReceiver != null) {
+            try {
+                unregisterReceiver(installResultReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // Приёмник уже отключён: повторная отмена безопасна.
+            }
+            installResultReceiver = null;
+        }
         super.onDestroy();
     }
 
@@ -1261,6 +1279,88 @@ public final class PatcherActivity extends BaseScreenActivity {
                     });
             return;
         }
+        installThroughSession(apk);
+    }
+
+    /**
+     * Установка через {@link android.content.pm.PackageInstaller.Session}: байты
+     * APK копирует сам менеджер, как это делают файловые менеджеры.
+     *
+     * <p>Прежний путь ({@code ACTION_VIEW} + {@code FileProvider}) зависел от
+     * того, как системный установщик читает {@code content://} на файл из
+     * {@code Android/data/<пакет>/files}: часть прошивок на этом ломается и
+     * сообщает «There was a problem while parsing the package», хотя APK
+     * корректен. Сессия же отдаёт байты напрямую и возвращает точный код
+     * отказа установщика, который мы показываем пользователю.</p>
+     */
+    private void installThroughSession(File apk) {
+        final long size = apk.length();
+        appendLog(getString(R.string.patcher_install_copying));
+        registerInstallResultReceiver();
+        AppExecutors.get().background(() -> {
+            String failure = null;
+            try {
+                android.content.pm.PackageInstaller installer =
+                        getPackageManager().getPackageInstaller();
+                android.content.pm.PackageInstaller.SessionParams params =
+                        new android.content.pm.PackageInstaller.SessionParams(
+                                android.content.pm.PackageInstaller.SessionParams
+                                        .MODE_FULL_INSTALL);
+                params.setSize(size);
+                int sessionId = installer.createSession(params);
+                Intent result = new Intent(ACTION_INSTALL_RESULT).setPackage(getPackageName());
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    flags |= PendingIntent.FLAG_MUTABLE;
+                }
+                PendingIntent pending = PendingIntent.getBroadcast(this, sessionId, result, flags);
+                android.content.pm.PackageInstaller.Session session =
+                        installer.openSession(sessionId);
+                try {
+                    try (OutputStream out = session.openWrite("base.apk", 0, size);
+                         InputStream in = new FileInputStream(apk)) {
+                        byte[] buffer = new byte[256 * 1024];
+                        long copied = 0;
+                        int loggedPercent = 0;
+                        int read;
+                        while ((read = in.read(buffer)) > 0) {
+                            out.write(buffer, 0, read);
+                            copied += read;
+                            int percent = (int) (100L * copied / Math.max(1L, size));
+                            if (percent / 25 > loggedPercent) {
+                                loggedPercent = percent / 25;
+                                final int shown = percent;
+                                AppExecutors.get().main(() -> appendLog(
+                                        getString(R.string.patcher_install_copying_progress,
+                                                shown)));
+                            }
+                        }
+                        out.flush();
+                        session.fsync(out);
+                    }
+                    session.commit(pending.getIntentSender());
+                } finally {
+                    session.close();
+                }
+            } catch (Exception e) {
+                failure = e.getClass().getSimpleName()
+                        + (e.getMessage() == null ? "" : ": " + e.getMessage());
+            }
+            final String error = failure;
+            AppExecutors.get().main(() -> {
+                if (error == null) {
+                    return;
+                }
+                // Сессия недоступна (запрет политики устройства, нет места):
+                // прежний путь через FileProvider остаётся запасным вариантом.
+                appendLog(getString(R.string.patcher_install_session_failed, error));
+                installThroughIntent(apk);
+            });
+        });
+    }
+
+    /** Запасной путь: системный установщик с {@code content://} на опубликованный APK. */
+    private void installThroughIntent(File apk) {
         try {
             Uri uri = FileProvider.getUriForFile(this,
                     getPackageName() + ".fileprovider", apk);
@@ -1272,6 +1372,54 @@ public final class PatcherActivity extends BaseScreenActivity {
         } catch (IllegalArgumentException | android.content.ActivityNotFoundException e) {
             snack(getString(R.string.patcher_installer_missing));
         }
+    }
+
+    /** Результат установки из сессии: точный код отказа вместо «не удалось». */
+    private void registerInstallResultReceiver() {
+        if (installResultReceiver != null) {
+            return;
+        }
+        installResultReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                int status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS,
+                        android.content.pm.PackageInstaller.STATUS_FAILURE);
+                String message = intent.getStringExtra(
+                        android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
+                if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    android.os.Parcelable raw = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                    Intent confirmation = raw instanceof Intent ? (Intent) raw : null;
+                    if (confirmation != null) {
+                        try {
+                            startActivity(confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        } catch (android.content.ActivityNotFoundException e) {
+                            snack(getString(R.string.patcher_installer_missing));
+                        }
+                    }
+                    return;
+                }
+                if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+                    appendLog(getString(R.string.patcher_install_done));
+                    snack(getString(R.string.patcher_install_done));
+                    return;
+                }
+                String detail = message == null || message.isEmpty()
+                        ? getString(R.string.patcher_install_status_unknown, status)
+                        : message;
+                appendLog(getString(R.string.patcher_install_failed, detail));
+                new MaterialAlertDialogBuilder(PatcherActivity.this)
+                        .setTitle(R.string.patcher_install_failed_title)
+                        .setMessage(detail)
+                        .setPositiveButton(R.string.action_ok, null)
+                        .setNeutralButton(R.string.patcher_copy_error,
+                                (dialog, which) -> Clipboard.copyText(
+                                        PatcherActivity.this, "install-error", detail))
+                        .show();
+            }
+        };
+        IntentFilter filter = new IntentFilter(ACTION_INSTALL_RESULT);
+        ContextCompat.registerReceiver(this, installResultReceiver, filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED);
     }
 
     // --- Публикация и отчёты --------------------------------------------------

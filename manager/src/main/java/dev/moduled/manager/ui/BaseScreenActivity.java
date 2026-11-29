@@ -367,11 +367,18 @@ public abstract class BaseScreenActivity extends AppCompatActivity {
         return view;
     }
 
-    /** Градиентный фон hero-карточки в текущей палитре. */
+    /**
+     * Фон hero-карточки: ровная тональная заливка без градиента.
+     *
+     * <p>Диагональный переход primaryContainer → secondaryContainer в тёмной
+     * теме читался как «полоса» и спорил с заголовком; MD3 для таких
+     * поверхностей и так предполагает один тон, а глубину даёт обводка.</p>
+     */
     protected GradientDrawable heroBackground() {
-        return Md3.gradient(this,
+        return Md3.outlined(this,
                 themeColor(com.google.android.material.R.attr.colorPrimaryContainer),
-                themeColor(com.google.android.material.R.attr.colorSecondaryContainer),
+                Md3.alpha(themeColor(com.google.android.material.R.attr.colorPrimary), 0.32f),
+                1f,
                 Md3.CORNER_XL);
     }
 }

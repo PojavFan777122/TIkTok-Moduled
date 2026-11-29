@@ -4,6 +4,14 @@
     <string name="patcher_section_settings">Настройки</string>
     <string name="patcher_info_installer_check">Проверка установщика</string>
     <string name="patcher_check_passed">пройдена (%1$d условий)</string>
+    <string name="patcher_install_copying">Передача APK установщику…</string>
+    <string name="patcher_install_copying_progress">Передано в установщик: %1$d%%</string>
+    <string name="patcher_install_done">Установка запрошена</string>
+    <string name="patcher_install_failed_title">Установщик отказал</string>
+    <string name="patcher_install_failed">Установка не удалась: %1$s</string>
+    <string name="patcher_install_session_failed">Установка через сессию недоступна (%1$s), пробую системный установщик.</string>
+    <string name="patcher_install_status_unknown">код %1$d</string>
+    <string name="patcher_copy_error">Скопировать текст</string>
     <string name="patcher_error_verify_structure">Готовый APK нарушает требования установщика Android (например, сжатый resources.arsc или невыровненные библиотеки). Подробности в журнале ниже.</string>
     <string name="patcher_error_output_corrupt">Опубликованный APK повреждён при сохранении: файл не совпал с подписанным. Папка результата или свободное место недоступны.</string>
     <string name="patcher_error_sign_failed">Не удалось подписать APK. Подробности в журнале ниже.</string>
