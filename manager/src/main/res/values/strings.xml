@@ -184,4 +184,52 @@
     <string name="action_discard">Не сохранять</string>
     <string name="state_error">Ошибка</string>
     <string name="cd_back">Назад</string>
+
+    <!-- Дизайн-система: новые подписи экранов (§21.2) -->
+    <string name="main_patcher_supporting">Собрать патченный APK</string>
+    <string name="main_settings_supporting">Тема, журналы и служебные сведения</string>
+    <string name="main_quick_actions">Быстрые действия</string>
+
+    <!-- Модули: обновлённый экран -->
+    <string name="modules_action_eyebrow">Управление кодом</string>
+    <string name="modules_action_note">Модуль устанавливается выключенным и включается только после подтверждения доверия.</string>
+    <string name="modules_empty_title">Модулей пока нет</string>
+    <string name="modules_empty_action">Открыть каталог</string>
+    <string name="modules_filter_all">Все</string>
+    <string name="modules_filter_enabled">Включённые</string>
+    <string name="modules_filter_disabled">Выключенные</string>
+    <string name="modules_count">Всего: %1$d · на экране: %2$d</string>
+
+    <!-- Каталог: новые состояния и действия -->
+    <string name="catalog_search_clear">Очистить поиск</string>
+    <string name="catalog_refreshing">Обновление…</string>
+    <string name="catalog_refresh_done">Обновлено источников: %1$d</string>
+    <string name="catalog_refresh_failed">Источники недоступны: показан последний валидный кеш</string>
+    <string name="catalog_cancelled">Операция отменена</string>
+    <string name="catalog_busy">Дождитесь завершения текущей операции</string>
+    <string name="catalog_sources_state">Состояние источников</string>
+    <string name="catalog_sources_summary">Источников: %1$d · HTTPS-only, кеш сохраняется при ошибке</string>
+    <string name="catalog_found">Найдено: %1$d из %2$d</string>
+    <string name="catalog_total">Модулей в каталоге: %1$d</string>
+    <string name="catalog_source_cache">%1$s — кеш %2$s</string>
+    <string name="catalog_source_never">%1$s — каталог ещё не обновлялся</string>
+    <string name="catalog_local_error">Не удалось прочитать локальный каталог</string>
+    <string name="catalog_default_source_name">Официальный каталог TModules</string>
+    <string name="catalog_choose_source">Выберите источник</string>
+    <string name="catalog_installed">Установлен</string>
+    <string name="catalog_not_installed">Не установлен</string>
+    <string name="catalog_reinstall">Заменить</string>
+    <string name="catalog_descriptor">Descriptor</string>
+    <string name="catalog_meta_multiple">%1$s · источников: %2$d</string>
+    <string name="catalog_no_sources">Источники не добавлены. Добавьте HTTPS-источник каталога.</string>
+    <string name="catalog_add_source_note">Разрешён только HTTPS. Каталог — JSON schemaVersion 1; HTML не исполняется.</string>
+    <string name="catalog_source_added">Источник добавлен</string>
+    <string name="catalog_source_removed">Источник удалён</string>
+    <string name="catalog_remove_source">Удалить источник</string>
+    <string name="catalog_no_browser">Нет приложения для открытия ссылки</string>
+    <string name="catalog_empty_title">Каталог пуст</string>
+    <string name="catalog_empty_body">Обновите каталог по запросу или добавьте свой HTTPS-источник. Сеть используется только по явному действию.</string>
+    <string name="catalog_empty_search_title">Ничего не найдено</string>
+    <string name="catalog_empty_search_body">Попробуйте другой запрос: поиск идёт по ID, названию и описанию.</string>
+    <string name="catalog_clear_search">Сбросить запрос</string>
 </resources>

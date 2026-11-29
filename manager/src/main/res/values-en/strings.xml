@@ -160,4 +160,52 @@
     <string name="action_discard">Discard</string>
     <string name="state_error">Error</string>
     <string name="cd_back">Back</string>
+
+    <!-- Design system: new screen labels (§21.2) -->
+    <string name="main_patcher_supporting">Build a patched APK</string>
+    <string name="main_settings_supporting">Theme, logs and service details</string>
+    <string name="main_quick_actions">Quick actions</string>
+
+    <!-- Modules: refreshed screen -->
+    <string name="modules_action_eyebrow">Code control</string>
+    <string name="modules_action_note">A module is installed disabled and only turns on after trust confirmation.</string>
+    <string name="modules_empty_title">No modules yet</string>
+    <string name="modules_empty_action">Open the catalog</string>
+    <string name="modules_filter_all">All</string>
+    <string name="modules_filter_enabled">Enabled</string>
+    <string name="modules_filter_disabled">Disabled</string>
+    <string name="modules_count">Total: %1$d · shown: %2$d</string>
+
+    <!-- Catalog: new states and actions -->
+    <string name="catalog_search_clear">Clear search</string>
+    <string name="catalog_refreshing">Refreshing…</string>
+    <string name="catalog_refresh_done">Sources refreshed: %1$d</string>
+    <string name="catalog_refresh_failed">Sources unavailable: showing the last valid cache</string>
+    <string name="catalog_cancelled">Operation cancelled</string>
+    <string name="catalog_busy">Wait for the current operation to finish</string>
+    <string name="catalog_sources_state">Source state</string>
+    <string name="catalog_sources_summary">Sources: %1$d · HTTPS only, cache survives errors</string>
+    <string name="catalog_found">Found: %1$d of %2$d</string>
+    <string name="catalog_total">Modules in catalog: %1$d</string>
+    <string name="catalog_source_cache">%1$s — cached %2$s</string>
+    <string name="catalog_source_never">%1$s — never refreshed</string>
+    <string name="catalog_local_error">Could not read the local catalog</string>
+    <string name="catalog_default_source_name">Official TModules catalog</string>
+    <string name="catalog_choose_source">Choose a source</string>
+    <string name="catalog_installed">Installed</string>
+    <string name="catalog_not_installed">Not installed</string>
+    <string name="catalog_reinstall">Replace</string>
+    <string name="catalog_descriptor">Descriptor</string>
+    <string name="catalog_meta_multiple">%1$s · sources: %2$d</string>
+    <string name="catalog_no_sources">No sources yet. Add an HTTPS catalog source.</string>
+    <string name="catalog_add_source_note">HTTPS only. The catalog is JSON schemaVersion 1; HTML is never executed.</string>
+    <string name="catalog_source_added">Source added</string>
+    <string name="catalog_source_removed">Source removed</string>
+    <string name="catalog_remove_source">Remove source</string>
+    <string name="catalog_no_browser">No app can open this link</string>
+    <string name="catalog_empty_title">The catalog is empty</string>
+    <string name="catalog_empty_body">Refresh the catalog on demand or add your own HTTPS source. The network is used only on explicit action.</string>
+    <string name="catalog_empty_search_title">Nothing found</string>
+    <string name="catalog_empty_search_body">Try another query: search covers ID, name and description.</string>
+    <string name="catalog_clear_search">Reset query</string>
 </resources>

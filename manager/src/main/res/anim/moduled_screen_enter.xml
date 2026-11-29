@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Появление экрана: мягкий сдвиг снизу + проявление (M3 fade through). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/fast_out_slow_in">
+    <alpha
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0"
+        android:duration="260" />
+    <translate
+        android:fromYDelta="4%p"
+        android:toYDelta="0"
+        android:duration="300" />
+</set>
