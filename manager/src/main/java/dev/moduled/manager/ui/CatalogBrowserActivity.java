@@ -402,9 +402,11 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
                 installedIds.addAll(loadedInstalled);
                 sourceCount = loadedTotal;
                 render();
-                if (firstLoad) {
-                    Motion.enterChildren(list, 60L, Motion.STAGGER);
-                }
+                // Каскад появления задаётся в onBindViewHolder по позиции элемента:
+                // анимировать дочерние view RecyclerView целиком нельзя —
+                // контейнер переиспользует их на каждом layout-проходе, и такая
+                // анимация приводила к падению при обновлении списка.
+
             });
         });
     }
