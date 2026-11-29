@@ -1,0 +1,13 @@
+{
+  "name": "tiktok-moduled-store",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "catalog:build": "node scripts/build-catalog.mjs",
+    "catalog:check": "node scripts/build-catalog.mjs --check",
+    "test": "node --test scripts/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
