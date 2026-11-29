@@ -93,10 +93,16 @@ public class PatcherEngineTest {
             addDeflated(out, "AndroidManifest.xml", manifest);
             addDeflated(out, "classes.dex", fakeDex());
             addDeflated(out, "classes2.dex", fakeDex());
-            addDeflated(out, "resources.arsc", new byte[] {1, 2, 3, 4});
-            addDeflated(out, "lib/arm64-v8a/libhost.so", "host-arm64".getBytes(StandardCharsets.UTF_8));
-            addDeflated(out, "lib/armeabi-v7a/libhost.so", "host-armv7".getBytes(StandardCharsets.UTF_8));
-            addDeflated(out, "lib/x86_64/libhost.so", "host-x86_64".getBytes(StandardCharsets.UTF_8));
+            // Реальные APK держат resources.arsc и native-библиотеки несжатыми:
+            // Android 11+ отклоняет сжатый resources.arsc, а .so при
+            // extractNativeLibs=false должны лежать с выравниванием.
+            addStored(out, "resources.arsc", new byte[] {1, 2, 3, 4});
+            addStored(out, "lib/arm64-v8a/libhost.so",
+                    "host-arm64".getBytes(StandardCharsets.UTF_8));
+            addStored(out, "lib/armeabi-v7a/libhost.so",
+                    "host-armv7".getBytes(StandardCharsets.UTF_8));
+            addStored(out, "lib/x86_64/libhost.so",
+                    "host-x86_64".getBytes(StandardCharsets.UTF_8));
             addDeflated(out, "res/layout/main.xml", "<x/>".getBytes(StandardCharsets.UTF_8));
             addStored(out, "META-INF/CERT.RSA", "old-signature".getBytes(StandardCharsets.UTF_8));
             addStored(out, "META-INF/CERT.SF", "old-signature-sf".getBytes(StandardCharsets.UTF_8));
@@ -253,6 +259,9 @@ public class PatcherEngineTest {
         assertEquals(64, outcome.sha256.length());
         assertEquals(PACKAGE, outcome.packageId);
         assertTrue(outcome.signatureFingerprint.contains(":"));
+        // Проверка по требованиям установщика оставила след в отчёте.
+        assertTrue(outcome.checks.toString(),
+                outcome.checks.toString().contains("resources.arsc"));
 
         // §7.1: исходный APK не изменён.
         Result<ApkAnalysis> afterAnalysis = ApkAnalyzer.analyze(inputApk);

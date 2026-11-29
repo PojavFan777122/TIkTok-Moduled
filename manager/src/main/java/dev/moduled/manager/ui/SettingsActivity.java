@@ -14,14 +14,16 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.radiobutton.MaterialRadioButton;
 import dev.moduled.manager.R;
 import dev.moduled.manager.storage.SettingsStore;
+import dev.moduled.ui.Md3;
+import dev.moduled.ui.Motion;
 import dev.moduled.ui.ThemeApplier;
 import dev.moduled.ui.ThemeMode;
+import dev.moduled.ui.Widgets;
 
 /**
  * Настройки (ТЗ §21.1 тема, §18.5 автокопирование отчёта, §22 журналирование).
- * Все значения сохраняются атомарно через {@link SettingsStore}; изменение темы
- * применяется сразу, но не пересоздаёт экраны принудительно — новые значения
- * подхватываются при следующем открытии.
+ * Значения сохраняются атомарно через {@link SettingsStore}; тема применяется
+ * сразу и сопровождается плавным пересозданием экрана.
  */
 public final class SettingsActivity extends BaseScreenActivity {
 
@@ -40,20 +42,52 @@ public final class SettingsActivity extends BaseScreenActivity {
     @Override
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_settings);
+        toolbar.setSubtitle(R.string.settings_subtitle);
         LinearLayout column = scrollContent();
-        column.setPadding(dp(20), dp(16), dp(20), dp(24));
+        column.setPadding(dp(16), dp(4), dp(16), dp(28));
         SettingsStore settings = app().settings();
 
-        column.addView(themeCard(settings));
-        column.addView(privacyCard(settings));
-        column.addView(autoCopyCard(settings));
-        column.addView(aboutCard());
+        column.addView(aboutCard(), Widgets.matchWidth(this, 14));
+        column.addView(themeCard(settings), Widgets.matchWidth(this, 14));
+        column.addView(privacyCard(settings), Widgets.matchWidth(this, 14));
+        column.addView(autoCopyCard(settings), Widgets.matchWidth(this, 14));
+    }
+
+    private MaterialCardView aboutCard() {
+        MaterialCardView card = Widgets.heroCard(this);
+        card.setBackground(heroBackground());
+        LinearLayout content = Widgets.row(this);
+        content.setPadding(dp(20), dp(18), dp(20), dp(18));
+        content.addView(Widgets.iconBadge(this, R.drawable.ic_extension,
+                        com.google.android.material.R.attr.colorSecondaryContainer,
+                        com.google.android.material.R.attr.colorOnSecondaryContainer, 56),
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout labels = Widgets.column(this);
+        labels.addView(Widgets.text(this, getString(R.string.app_name),
+                R.style.TextAppearance_Moduled_HeroTitle,
+                com.google.android.material.R.attr.colorOnPrimaryContainer));
+        TextView version = Widgets.text(this, getString(R.string.settings_version),
+                com.google.android.material.R.style.TextAppearance_Material3_BodySmall,
+                com.google.android.material.R.attr.colorOnPrimaryContainer);
+        version.setAlpha(0.8f);
+        labels.addView(version);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelParams.leftMargin = dp(14);
+        content.addView(labels, labelParams);
+        card.addView(content);
+        return card;
     }
 
     private MaterialCardView themeCard(SettingsStore settings) {
-        MaterialCardView card = sectionCard();
-        LinearLayout content = cardContent();
-        content.addView(cardTitle(getString(R.string.settings_theme)));
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        content.addView(Widgets.eyebrow(this, getString(R.string.settings_appearance)));
+        content.addView(Widgets.title(this, getString(R.string.settings_theme)),
+                Widgets.matchWidth(this, 12));
 
         MaterialButtonToggleGroup themeGroup = new MaterialButtonToggleGroup(this);
         themeGroup.setSingleSelection(true);
@@ -85,19 +119,34 @@ public final class SettingsActivity extends BaseScreenActivity {
                 return;
             }
             ThemeMode mode = (ThemeMode) selected.getTag();
+            if (mode == current) {
+                return;
+            }
             settings.setString(SettingsStore.KEY_THEME, mode.name());
             ThemeApplier.apply(getApplication(), mode);
-            recreate();
+            // Плавная смена темы: пересоздание без «рывка» через короткое затухание.
+            View root = findViewById(R.id.screen_root);
+            if (root != null) {
+                root.animate().alpha(0.35f).setDuration(Motion.SHORT_2)
+                        .withEndAction(this::recreate).start();
+            } else {
+                recreate();
+            }
         });
-        content.addView(themeGroup, fullWidthParams(dp(12)));
-        card.addView(content);
+        content.addView(themeGroup, Widgets.matchWidth(this, 4));
+        content.addView(Widgets.body(this, getString(R.string.settings_theme_note)),
+                Widgets.matchWidth(this, 8));
         return card;
     }
 
     private MaterialCardView privacyCard(SettingsStore settings) {
-        MaterialCardView card = sectionCard();
-        LinearLayout content = cardContent();
-        content.addView(cardTitle(getString(R.string.settings_log_privacy)));
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        content.addView(Widgets.eyebrow(this, getString(R.string.settings_privacy_eyebrow)));
+        content.addView(Widgets.title(this, getString(R.string.settings_log_privacy)),
+                Widgets.matchWidth(this, 4));
+        content.addView(Widgets.body(this, getString(R.string.settings_privacy_note)),
+                Widgets.matchWidth(this, 8));
 
         RadioGroup privacyGroup = new RadioGroup(this);
         privacyGroup.setOrientation(LinearLayout.VERTICAL);
@@ -124,40 +173,31 @@ public final class SettingsActivity extends BaseScreenActivity {
             MaterialRadioButton selected = group.findViewById(checkedId);
             if (selected != null) {
                 settings.setLogPrivacy((SettingsStore.LogPrivacy) selected.getTag());
+                Motion.pulse(selected);
             }
         });
-        content.addView(privacyGroup, fullWidthParams(0));
-        card.addView(content);
+        content.addView(privacyGroup, Widgets.matchWidth(this, 0));
         return card;
     }
 
     private MaterialCardView autoCopyCard(SettingsStore settings) {
-        MaterialCardView card = sectionCard();
-        LinearLayout content = cardContent();
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
 
         MaterialSwitch autoCopy = new MaterialSwitch(this);
         autoCopy.setMinHeight(dp(48));
         autoCopy.setChecked(settings.autoCopyCrashReport());
         autoCopy.setText(getString(R.string.settings_auto_copy_crash));
-        autoCopy.setOnCheckedChangeListener((view, checked) ->
-                settings.setBoolean(SettingsStore.KEY_AUTO_COPY_CRASH, checked));
+        autoCopy.setOnCheckedChangeListener((view, checked) -> {
+            settings.setBoolean(SettingsStore.KEY_AUTO_COPY_CRASH, checked);
+            Motion.pulse(view);
+        });
         content.addView(autoCopy);
 
-        TextView note = body(getString(R.string.settings_auto_copy_note));
-        note.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        content.addView(note, fullWidthParams(dp(4)));
-        card.addView(content);
-        return card;
-    }
-
-    private MaterialCardView aboutCard() {
-        MaterialCardView card = sectionCard();
-        LinearLayout content = cardContent();
-        content.addView(cardTitle(getString(R.string.settings_about)));
-        TextView about = body(getString(R.string.settings_about_body));
-        about.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
-        content.addView(about);
-        card.addView(content);
+        TextView note = Widgets.body(this, getString(R.string.settings_auto_copy_note));
+        LinearLayout.LayoutParams noteParams = Widgets.matchWidth(this, 0);
+        noteParams.topMargin = dp(4);
+        content.addView(note, noteParams);
         return card;
     }
 
@@ -169,14 +209,15 @@ public final class SettingsActivity extends BaseScreenActivity {
         button.setText(labelRes);
         button.setTag(mode);
         button.setCheckable(true);
-        button.setMinHeight(dp(54));
+        button.setAllCaps(false);
+        button.setMinHeight(dp(56));
         button.setMaxLines(2);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         button.setInsetTop(0);
         button.setInsetBottom(0);
         button.setPadding(dp(2), 0, dp(2), 0);
         group.addView(button, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
     }
 
     private void addPrivacyOption(RadioGroup group, SettingsStore.LogPrivacy privacy,
@@ -187,37 +228,8 @@ public final class SettingsActivity extends BaseScreenActivity {
         radio.setTag(privacy);
         radio.setMinHeight(dp(48));
         radio.setPadding(0, 0, 0, 0);
-        group.addView(radio, fullWidthParams(0));
+        radio.setTextColor(Md3.color(this,
+                com.google.android.material.R.attr.colorOnSurface));
+        group.addView(radio, Widgets.matchWidth(this, 0));
     }
-
-    private MaterialCardView sectionCard() {
-        MaterialCardView card = new MaterialCardView(this);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(12);
-        card.setLayoutParams(params);
-        return card;
-    }
-
-    private LinearLayout cardContent() {
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(14), dp(16), dp(12));
-        return content;
-    }
-
-    private TextView cardTitle(String text) {
-        TextView view = title(text);
-        view.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
-        view.setPadding(0, 0, 0, dp(6));
-        return view;
-    }
-
-    private LinearLayout.LayoutParams fullWidthParams(int topMargin) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = topMargin;
-        return params;
-    }
-
 }

@@ -184,4 +184,134 @@
     <string name="action_discard">Не сохранять</string>
     <string name="state_error">Ошибка</string>
     <string name="cd_back">Назад</string>
+
+    <!-- Дизайн-система: новые подписи экранов (§21.2) -->
+    <string name="main_patcher_supporting">Собрать патченный APK</string>
+    <string name="main_settings_supporting">Тема, журналы и служебные сведения</string>
+    <string name="main_quick_actions">Быстрые действия</string>
+
+    <!-- Модули: обновлённый экран -->
+    <string name="modules_action_eyebrow">Управление кодом</string>
+    <string name="modules_action_note">Модуль устанавливается выключенным и включается только после подтверждения доверия.</string>
+    <string name="modules_empty_title">Модулей пока нет</string>
+    <string name="modules_empty_action">Открыть каталог</string>
+    <string name="modules_filter_all">Все</string>
+    <string name="modules_filter_enabled">Включённые</string>
+    <string name="modules_filter_disabled">Выключенные</string>
+    <string name="modules_count">Всего: %1$d · на экране: %2$d</string>
+
+    <!-- Каталог: новые состояния и действия -->
+    <string name="catalog_search_clear">Очистить поиск</string>
+    <string name="catalog_refreshing">Обновление…</string>
+    <string name="catalog_refresh_done">Обновлено источников: %1$d</string>
+    <string name="catalog_refresh_failed">Источники недоступны: показан последний валидный кеш</string>
+    <string name="catalog_cancelled">Операция отменена</string>
+    <string name="catalog_busy">Дождитесь завершения текущей операции</string>
+    <string name="catalog_sources_state">Состояние источников</string>
+    <string name="catalog_sources_summary">Источников: %1$d · HTTPS-only, кеш сохраняется при ошибке</string>
+    <string name="catalog_found">Найдено: %1$d из %2$d</string>
+    <string name="catalog_total">Модулей в каталоге: %1$d</string>
+    <string name="catalog_source_cache">%1$s — кеш %2$s</string>
+    <string name="catalog_source_never">%1$s — каталог ещё не обновлялся</string>
+    <string name="catalog_local_error">Не удалось прочитать локальный каталог</string>
+    <string name="catalog_default_source_name">Официальный каталог TModules</string>
+    <string name="catalog_choose_source">Выберите источник</string>
+    <string name="catalog_installed">Установлен</string>
+    <string name="catalog_not_installed">Не установлен</string>
+    <string name="catalog_reinstall">Заменить</string>
+    <string name="catalog_descriptor">Descriptor</string>
+    <string name="catalog_meta_multiple">%1$s · источников: %2$d</string>
+    <string name="catalog_no_sources">Источники не добавлены. Добавьте HTTPS-источник каталога.</string>
+    <string name="catalog_add_source_note">Разрешён только HTTPS. Каталог — JSON schemaVersion 1; HTML не исполняется.</string>
+    <string name="catalog_source_added">Источник добавлен</string>
+    <string name="catalog_source_removed">Источник удалён</string>
+    <string name="catalog_remove_source">Удалить источник</string>
+    <string name="catalog_no_browser">Нет приложения для открытия ссылки</string>
+    <string name="catalog_empty_title">Каталог пуст</string>
+    <string name="catalog_empty_body">Обновите каталог по запросу или добавьте свой HTTPS-источник. Сеть используется только по явному действию.</string>
+    <string name="catalog_empty_search_title">Ничего не найдено</string>
+    <string name="catalog_empty_search_body">Попробуйте другой запрос: поиск идёт по ID, названию и описанию.</string>
+    <string name="catalog_clear_search">Сбросить запрос</string>
+
+    <!-- Карточка модуля: обновлённые подписи -->
+    <string name="card_loading">Загрузка карточки модуля…</string>
+    <string name="card_details_eyebrow">Сведения</string>
+    <string name="card_version_label">Версия</string>
+    <string name="card_version_value">%1$s (versionCode %2$d)</string>
+    <string name="card_source_label">Источник</string>
+    <string name="card_trust_label">Доверие</string>
+    <string name="card_size_label">Размер конфига</string>
+    <string name="card_open_errors">Показать</string>
+    <string name="card_close_errors">Скрыть</string>
+    <string name="action_retry">Повторить</string>
+
+    <!-- Настройки: обновлённые подписи -->
+    <string name="settings_subtitle">Тема, журналы и данные</string>
+    <string name="settings_version">Версия 0.1.0 · apiVersion 1</string>
+    <string name="settings_appearance">Оформление</string>
+    <string name="settings_theme_note">Динамические цвета доступны на Android 12+. Без них используется базовая палитра MD3.</string>
+    <string name="settings_privacy_eyebrow">Приватность</string>
+    <string name="settings_privacy_note">Уровень влияет на то, что попадает в журналы. Пароли, ключи и токены не пишутся никогда.</string>
+
+    <!-- Доступы: обновлённые подписи -->
+    <string name="access_warning_title">Граница защиты</string>
+    <string name="access_legend">Три разных понятия: возможности модуля, разрешения хоста и патч manifest — они не заменяют друг друга.</string>
+    <string name="access_eyebrow_host">Хост</string>
+    <string name="access_eyebrow_module">Модули</string>
+    <string name="access_eyebrow_patch">Патч</string>
+    <string name="access_no_modules">Модули не установлены</string>
+    <string name="access_show_diff">Показать diff manifest</string>
+    <string name="access_hide_diff">Скрыть diff manifest</string>
+
+    <!-- Диагностика: результат экспорта -->
+    <string name="diagnostics_exported">Отчёт сохранён</string>
+
+    <!-- Каталог: временная заглушка «Скоро» (§13) -->
+    <string name="catalog_soon_subtitle">Скоро</string>
+    <string name="catalog_soon_eyebrow">Каталог</string>
+    <string name="catalog_soon_title">Скоро</string>
+    <string name="catalog_soon_body">Экран каталога временно отключён, чтобы не мешать проверке остального приложения: здесь нет ни сети, ни файловых операций. Модули ставятся из файла и из комплектных — всё это уже работает.</string>
+    <string name="catalog_soon_available">Что уже работает</string>
+    <string name="catalog_soon_item_file">Установка модуля из файла на экране «Модули»</string>
+    <string name="catalog_soon_item_bundled">Комплектные модули и проверка ключа автора</string>
+    <string name="catalog_soon_item_card">Карточка модуля, редактор конфига, включение и выключение</string>
+    <string name="catalog_soon_item_patch">Патчер хоста и отчёты о патче</string>
+    <string name="catalog_soon_open_modules">Открыть модули</string>
+    <string name="catalog_soon_about">Что будет в каталоге</string>
+    <string name="catalog_soon_about_body">Статический HTTPS-каталог site/catalog.json (schemaVersion 1, ADR-0005): адрес по умолчанию закреплён, загрузка только по явному нажатию, кэш сохраняется при ошибке источника, ID модулей проверяются на уникальность, а дубли между источниками решает пользователь.</string>
+    <string name="catalog_soon_site">Сайт каталога уже опубликован на GitHub Pages (rubcut.github.io/TIkTok-Moduled). Его содержимое не влияет на приложение, пока каталог выключен.</string>
+
+    <!-- Патчер: новая MD3-компоновка «действие + поток» -->
+    <string name="patcher_fab_pick">Выбрать APK</string>
+    <string name="patcher_fab_patch">Патчить</string>
+    <string name="patcher_progress_title">Прогресс</string>
+    <string name="patcher_progress_idle">Ожидание APK</string>
+    <string name="patcher_progress_started">Запуск…</string>
+    <string name="patcher_stopped_at">Остановлено на %1$d%%</string>
+    <string name="patcher_log_title">Лог</string>
+    <string name="patcher_log_empty">Лог пока пуст: выберите APK кнопкой «+».</string>
+    <string name="patcher_intro_eyebrow">Патчер</string>
+    <string name="patcher_intro_title">Три шага</string>
+    <string name="patcher_intro_step1">Нажмите «+» слева снизу и выберите APK хоста.</string>
+    <string name="patcher_intro_step2">После анализа рядом появится кнопка с галочкой — она запускает патч.</string>
+    <string name="patcher_intro_step3">Готовый APK подписывается и его можно установить сразу с этого экрана.</string>
+    <string name="patcher_analysis_eyebrow">Анализ</string>
+    <string name="patcher_analysis_title">APK прочитан</string>
+    <string name="patcher_info_package">Package ID</string>
+    <string name="patcher_info_version">Версия</string>
+    <string name="patcher_info_abi">ABI</string>
+    <string name="patcher_info_size">Размер</string>
+    <string name="patcher_info_output">Файл</string>
+    <string name="patcher_info_sha256">SHA-256</string>
+    <string name="patcher_details_show">Показать подробности</string>
+    <string name="patcher_details_hide">Скрыть подробности</string>
+    <string name="patcher_copy_error">Копировать</string>
+    <string name="patcher_copy_path">Копировать путь</string>
+    <string name="patcher_install">Установить</string>
+    <string name="patcher_ready_to_install">APK готов к установке</string>
+    <string name="patcher_unknown_sources">Разрешите TModules установку из неизвестных источников</string>
+    <string name="patcher_installer_missing">Системный установщик APK недоступен — файл можно открыть вручную</string>
+    <string name="patcher_payload_ready">Полезная нагрузка runtime готова</string>
+
+    <string name="patcher_error_apk_corrupt">APK повреждён: одна из записей не читается даже при последовательном чтении. Скачайте файл заново из источника и повторите.</string>
 </resources>

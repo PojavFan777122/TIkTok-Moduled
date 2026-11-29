@@ -1,25 +1,35 @@
 package dev.moduled.manager.ui;
 
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
-import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.textfield.TextInputLayout;
-import dev.moduled.core.Hashing;
 import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
 import dev.moduled.manager.AppExecutors;
@@ -36,116 +46,89 @@ import dev.moduled.patcher.SigningKeys;
 import dev.moduled.patcher.SigningProfile;
 import dev.moduled.ui.Clipboard;
 import dev.moduled.ui.Dialogs;
+import dev.moduled.ui.Formatters;
+import dev.moduled.ui.Md3;
+import dev.moduled.ui.Motion;
+import dev.moduled.ui.Widgets;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Экран патчера (ТЗ §7, §21.2 экран 2).
+ * Патчер хоста (ТЗ §7, §21.2 экран 2) в MD3-компоновке «действие + поток».
  *
- * <p>Порядок обязателен: выбор APK → анализ (исходный файл не изменяется) →
- * выбор ABI → план → подтверждение → патч и подпись → публикация готового APK
- * только после всех проверок. Ключ подписи создаётся один раз во внутреннем
- * хранилище; конфликт подписи показывается до установки.</p>
+ * <p>Снизу слева — главная кнопка «+» (выбор APK). После успешного анализа слева
+ * от неё появляется вторая кнопка с галочкой, которая запускает патч. Сверху
+ * растёт полоса прогресса: при ошибке она замирает на достигнутом значении и
+ * краснеет. Под полосой — раскрывающийся лог, а над ним — карточка результата:
+ * ошибка с «Копировать» либо «APK готов к установке» с кнопкой «Установить».</p>
  */
 public final class PatcherActivity extends BaseScreenActivity {
 
     private static final int REQUEST_PICK_APK = 4101;
     private static final int REQUEST_PICK_KEYSTORE = 4102;
+    private static final int MAX_LOG_LINES = 4000;
+    /** Результат установки из сессии {@code PackageInstaller}. */
+    private static final String ACTION_INSTALL_RESULT =
+            "dev.moduled.manager.action.INSTALL_RESULT";
+
+    private BroadcastReceiver installResultReceiver;
 
     private LinearLayout column;
-    private MaterialCheckBox abiArm64;
-    private MaterialCheckBox abiArmV7;
-    private MaterialCheckBox abiX86_64;
-    private MaterialButton planButton;
-    private MaterialButton patchButton;
+    private MaterialCardView progressCard;
+    private LinearProgressIndicator progressBar;
+    private TextView stageText;
+    private LinearLayout statusHost;
+    private MaterialCardView logCard;
+    private ScrollView logScroll;
+    private TextView logView;
+    private ImageView logChevron;
+    private boolean logExpanded;
+    private ExtendedFloatingActionButton pickFab;
+    private ExtendedFloatingActionButton patchFab;
     private TextView signingStatus;
-    private TextView runningStatus;
+    private TextView payloadStatus;
 
-    private ReportSection analysisReport;
-    private ReportSection planReport;
-    private ReportSection outcomeReport;
-    private ReportSection errorReport;
+    private final StringBuilder logBuffer = new StringBuilder();
+    private String lastStage = "";
+    private int progressValue;
+    private boolean busy;
+    private boolean progressActive;
 
     private File selectedApk;
     private ApkAnalysis analysis;
-    private PatchPlan plan;
     private File payloadDex;
     private File payloadNativeRoot;
     private SigningKeys.Loaded signingKey;
     private volatile int signingGeneration;
     private volatile int apkSelectionGeneration;
-    private volatile int planGeneration;
+    private volatile int patchGeneration;
     private boolean screenDestroyed;
 
     @Override
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_patcher);
         column = scrollContent();
+        column.setPadding(dp(16), dp(4), dp(16), dp(132));
 
-        LinearLayout apkSection = addPatcherSection(
-                getString(R.string.patcher_section_apk));
-        TextView originalNote = body(getString(R.string.patcher_original_untouched));
-        originalNote.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
-        apkSection.addView(originalNote);
-        TextView apkFormatNote = body(getString(R.string.patcher_apk_format_note));
-        apkFormatNote.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
-        apkSection.addView(apkFormatNote);
-        MaterialButton pickApkButton = patcherOutlinedButton(
-                getString(R.string.patcher_pick_apk), v -> pickApk());
-        apkSection.addView(pickApkButton);
-
-        LinearLayout settingsSection = addPatcherSection(
-                getString(R.string.patcher_section_settings));
-        TextView settingsNote = body(getString(R.string.patcher_settings_note));
-        settingsNote.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
-        settingsSection.addView(settingsNote);
-        abiArm64 = checkBox("arm64-v8a", true);
-        abiArmV7 = checkBox("armeabi-v7a", false);
-        abiX86_64 = checkBox("x86_64", false);
-        settingsSection.addView(abiArm64);
-        settingsSection.addView(abiArmV7);
-        settingsSection.addView(abiX86_64);
-
-        planButton = patcherOutlinedButton(getString(R.string.patcher_plan), v -> buildPlan());
-        planButton.setEnabled(false);
-        settingsSection.addView(planButton);
-
-        LinearLayout signingSection = addPatcherSection(
-                getString(R.string.patcher_section_signing));
-        signingStatus = body(getString(R.string.patcher_signing_loading));
-        signingStatus.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSurface));
-        signingStatus.setContentDescription(
-                getString(R.string.patcher_signing_status_content_description));
-        signingSection.addView(signingStatus);
-        TextView signingNote = body(getString(R.string.patcher_signature_note));
-        signingNote.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
-        signingSection.addView(signingNote);
-        signingSection.addView(patcherTextButton(
-                getString(R.string.patcher_signing_import), v -> pickSigningKeystore()));
-
-        patchButton = patcherFilledButton(getString(R.string.patcher_run), v -> confirmAndPatch());
-        patchButton.setEnabled(false);
-        signingSection.addView(patchButton);
-
-        TextView outputNote = body(getString(R.string.patcher_output_note));
-        outputNote.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
-        signingSection.addView(outputNote);
+        column.addView(buildProgressCard(), Widgets.matchWidth(this, 12));
+        statusHost = Widgets.column(this);
+        column.addView(statusHost, Widgets.matchWidth(this, 0));
+        column.addView(buildLogCard(), Widgets.matchWidth(this, 12));
+        column.addView(buildOptionsCard(), Widgets.matchWidth(this, 8));
+        addFloatingButtons();
+        showIntroCard();
 
         initializeDefaultSigningKey();
         AppExecutors.get().background(this::preparePayload);
+        revealContent(column);
     }
 
     @Override
@@ -153,7 +136,15 @@ public final class PatcherActivity extends BaseScreenActivity {
         screenDestroyed = true;
         signingGeneration++;
         apkSelectionGeneration++;
-        planGeneration++;
+        patchGeneration++;
+        if (installResultReceiver != null) {
+            try {
+                unregisterReceiver(installResultReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // Приёмник уже отключён: повторная отмена безопасна.
+            }
+            installResultReceiver = null;
+        }
         super.onDestroy();
     }
 
@@ -161,70 +152,464 @@ public final class PatcherActivity extends BaseScreenActivity {
         return !screenDestroyed && !isFinishing() && !isDestroyed();
     }
 
-    private MaterialCheckBox checkBox(String label, boolean checked) {
-        MaterialCheckBox box = new MaterialCheckBox(new ContextThemeWrapper(this,
-                R.style.ThemeOverlay_Moduled_Patcher_CheckBox));
-        box.setText(label);
-        box.setChecked(checked);
-        box.setUseMaterialThemeColors(true);
-        box.setMinHeight(dp(48));
-        box.setContentDescription(getString(R.string.patcher_abi_title) + ": " + label);
-        return box;
+    // --- Верхний блок: прогресс ---------------------------------------------
+
+    private MaterialCardView buildProgressCard() {
+        progressCard = Widgets.card(this);
+        progressCard.setVisibility(View.INVISIBLE);
+        LinearLayout content = Widgets.content(progressCard);
+        content.setPadding(dp(16), dp(14), dp(16), dp(16));
+
+        LinearLayout header = Widgets.row(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = Widgets.eyebrow(this, getString(R.string.patcher_progress_title));
+        header.addView(label, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        stageText = Widgets.label(this, getString(R.string.patcher_progress_idle));
+        header.addView(stageText);
+        content.addView(header, Widgets.matchWidth(this, 10));
+
+        progressBar = Widgets.progress(this);
+        progressBar.setMax(100);
+        progressBar.setProgressCompat(0, false);
+        progressBar.setTrackCornerRadius(dp(6));
+        progressBar.setTrackColor(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerHighest));
+        progressBar.setIndicatorColor(themeColor(
+                com.google.android.material.R.attr.colorPrimary));
+        content.addView(progressBar, Widgets.matchWidth(this, 0));
+        return progressCard;
     }
 
-    private LinearLayout addPatcherSection(String heading) {
-        MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainerLow));
-        card.setStrokeColor(themeColor(
-                com.google.android.material.R.attr.colorOutlineVariant));
-        card.setStrokeWidth(dp(1));
-        card.setRadius(dp(12));
-        card.setCardElevation(0);
-        card.setUseCompatPadding(false);
-        card.setContentPadding(dp(16), dp(12), dp(16), dp(12));
+    private void showProgress() {
+        progressActive = true;
+        progressValue = 0;
+        lastStage = "";
+        progressBar.setProgressCompat(0, false);
+        progressBar.setIndicatorColor(themeColor(
+                com.google.android.material.R.attr.colorPrimary));
+        progressBar.setTrackColor(themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerHighest));
+        stageText.setText(getString(R.string.patcher_progress_started));
+        if (progressCard.getVisibility() != View.VISIBLE) {
+            progressCard.setVisibility(View.VISIBLE);
+            Motion.riseIn(progressCard, 0L);
+        }
+    }
 
-        LinearLayout section = new LinearLayout(this);
-        section.setOrientation(LinearLayout.VERTICAL);
-        TextView sectionTitle = title(heading);
-        sectionTitle.setPadding(0, 0, 0, dp(8));
-        section.addView(sectionTitle);
-        card.addView(section, new ViewGroup.LayoutParams(
+    private void updateProgress(int percent, String stage) {
+        progressValue = percent;
+        if (progressBar.getProgress() != percent) {
+            progressBar.setProgressCompat(percent, true);
+        }
+        stageText.setText(stage + " · " + percent + "%");
+        // В лог попадает одна строка на этап: счётчики записей меняются на
+        // каждой записи и не должны заливать лог тысячами строк.
+        String stageKey = stage.replaceAll("[0-9/]", "").trim();
+        if (!stageKey.equals(lastStage)) {
+            lastStage = stageKey;
+            appendLog(stage);
+        }
+    }
+
+    /** Ошибка: полоса останавливается на достигнутом значении и краснеет. */
+    private void freezeProgressWithError() {
+        progressBar.setIndicatorColor(themeColor(
+                com.google.android.material.R.attr.colorError));
+        progressBar.setTrackColor(themeColor(
+                com.google.android.material.R.attr.colorErrorContainer));
+        stageText.setText(getString(R.string.patcher_stopped_at, progressValue));
+        if (progressCard.getVisibility() != View.VISIBLE) {
+            progressCard.setVisibility(View.VISIBLE);
+            Motion.riseIn(progressCard, 0L);
+        }
+        Motion.shake(progressCard);
+    }
+
+    // --- Лог ----------------------------------------------------------------
+
+    private MaterialCardView buildLogCard() {
+        logCard = Widgets.card(this);
+        LinearLayout content = Widgets.content(logCard);
+        content.setPadding(dp(8), dp(6), dp(8), dp(8));
+
+        LinearLayout header = Widgets.row(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(8), dp(6), dp(4), dp(6));
+        header.addView(Widgets.iconBadge(this, R.drawable.ic_monitor_heart,
+                        com.google.android.material.R.attr.colorSurfaceContainerHighest,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant, 36),
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView title = Widgets.title(this, getString(R.string.patcher_log_title));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.leftMargin = dp(12);
+        header.addView(title, titleParams);
+        logChevron = new ImageView(this);
+        logChevron.setImageResource(R.drawable.ic_expand_more);
+        Md3.tint(logChevron, themeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        logChevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(logChevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        header.setOnClickListener(v -> setLogExpanded(!logExpanded));
+        Motion.pressScale(header, 0.99f);
+        content.addView(header, Widgets.matchWidth(this, 0));
+
+        logView = Widgets.mono(this, getString(R.string.patcher_log_empty));
+        logView.setTextSize(11f);
+
+        logScroll = new ScrollView(this);
+        logScroll.setVerticalScrollBarEnabled(true);
+        logScroll.setBackground(Md3.rounded(this, themeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerLowest), 12));
+        logScroll.setPadding(dp(10), dp(10), dp(10), dp(10));
+        logScroll.addView(logView, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardParams.bottomMargin = dp(12);
-        column.addView(card, cardParams);
-        return section;
+        logScroll.setVisibility(View.GONE);
+        content.addView(logScroll, Widgets.matchWidth(this, 0));
+        return logCard;
     }
 
-    private MaterialButton patcherFilledButton(String text, View.OnClickListener onClick) {
-        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Filled, text, onClick);
+    private void setLogExpanded(boolean expanded) {
+        logExpanded = expanded;
+        Motion.toggleExpanded(logScroll, expanded);
+        logChevron.animate().rotation(expanded ? 180f : 0f)
+                .setDuration(Motion.MEDIUM_1)
+                .setInterpolator(Motion.standard())
+                .start();
     }
 
-    private MaterialButton patcherOutlinedButton(String text, View.OnClickListener onClick) {
-        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Outlined, text, onClick);
+    private void appendLog(String line) {
+        if (line == null || line.isEmpty()) {
+            return;
+        }
+        String stamp = new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+                .format(new java.util.Date());
+        logBuffer.append(stamp).append("  ").append(line).append('\n');
+        String text = logBuffer.toString();
+        if (countLines(text) > MAX_LOG_LINES) {
+            int cut = text.indexOf('\n', text.length() - MAX_LOG_LINES * 40);
+            if (cut > 0 && cut + 1 < text.length()) {
+                logBuffer.setLength(0);
+                logBuffer.append(text, cut + 1, text.length());
+            }
+        }
+        if (logView != null) {
+            logView.setText(logBuffer.toString());
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        }
     }
 
-    private MaterialButton patcherTextButton(String text, View.OnClickListener onClick) {
-        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Text, text, onClick);
+    private static int countLines(String text) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '\n') {
+                count++;
+            }
+        }
+        return count;
     }
 
-    private MaterialButton patcherButton(int themeOverlay, String text,
-                                         View.OnClickListener onClick) {
-        ContextThemeWrapper context = new ContextThemeWrapper(this, themeOverlay);
-        MaterialButton button = new MaterialButton(context, null,
-                com.google.android.material.R.attr.materialButtonStyle);
-        button.setText(text);
-        button.setAllCaps(false);
-        button.setMinHeight(dp(52));
-        button.setOnClickListener(onClick);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(8);
-        button.setLayoutParams(params);
-        return button;
+    private void resetLog() {
+        logBuffer.setLength(0);
+        if (logView != null) {
+            logView.setText(getString(R.string.patcher_log_empty));
+        }
+    }
+
+    // --- Карточки состояния ---------------------------------------------------
+
+    private void setStatusCard(View card) {
+        statusHost.removeAllViews();
+        statusHost.addView(card, Widgets.matchWidth(this, 12));
+        Motion.riseIn(card, 0L);
+    }
+
+    private void showIntroCard() {
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        content.addView(Widgets.eyebrow(this, getString(R.string.patcher_intro_eyebrow)));
+        content.addView(Widgets.title(this, getString(R.string.patcher_intro_title)),
+                Widgets.matchWidth(this, 8));
+        addStep(content, R.drawable.ic_add, R.string.patcher_intro_step1);
+        addStep(content, R.drawable.ic_check, R.string.patcher_intro_step2);
+        addStep(content, R.drawable.ic_download, R.string.patcher_intro_step3);
+        TextView note = Widgets.body(this, getString(R.string.patcher_original_untouched));
+        LinearLayout.LayoutParams noteParams = Widgets.matchWidth(this, 0);
+        noteParams.topMargin = dp(10);
+        content.addView(note, noteParams);
+        setStatusCard(card);
+    }
+
+    private void addStep(LinearLayout parent, int iconRes, int textRes) {
+        LinearLayout row = Widgets.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(Widgets.iconBadge(this, iconRes,
+                        com.google.android.material.R.attr.colorSecondaryContainer,
+                        com.google.android.material.R.attr.colorOnSecondaryContainer, 32),
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.leftMargin = dp(12);
+        row.addView(Widgets.body(this, getString(textRes)), textParams);
+        LinearLayout.LayoutParams params = Widgets.matchWidth(this, 0);
+        params.topMargin = dp(10);
+        parent.addView(row, params);
+    }
+
+    private void showAnalysisCard() {
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        content.addView(Widgets.eyebrow(this, getString(R.string.patcher_analysis_eyebrow)));
+        LinearLayout header = Widgets.row(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(Widgets.title(this, getString(R.string.patcher_analysis_title)),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        com.google.android.material.chip.Chip chip = Widgets.statusChip(this, "APK",
+                com.google.android.material.R.attr.colorSecondaryContainer,
+                com.google.android.material.R.attr.colorOnSecondaryContainer);
+        Motion.popIn(chip, 80L);
+        header.addView(chip);
+        content.addView(header, Widgets.matchWidth(this, 8));
+
+        content.addView(Widgets.keyValue(this, getString(R.string.patcher_info_package),
+                analysis.packageId), Widgets.matchWidth(this, 0));
+        content.addView(Widgets.keyValue(this, getString(R.string.patcher_info_version),
+                        analysis.versionName + " (" + analysis.versionCode + ")"),
+                Widgets.matchWidth(this, 0));
+        content.addView(Widgets.keyValue(this, getString(R.string.patcher_info_abi),
+                        analysis.abis.isEmpty() ? "—" : String.join(", ", analysis.abis)),
+                Widgets.matchWidth(this, 0));
+        content.addView(Widgets.keyValue(this, getString(R.string.patcher_info_size),
+                        Formatters.sizeWithBytes(analysis.sizeBytes)),
+                Widgets.matchWidth(this, 0));
+
+        if (analysis.looksLikeSplit) {
+            TextView warning = Widgets.body(this, getString(R.string.patcher_apk_format_note));
+            warning.setTextColor(themeColor(
+                    com.google.android.material.R.attr.colorError));
+            LinearLayout.LayoutParams warningParams = Widgets.matchWidth(this, 0);
+            warningParams.topMargin = dp(10);
+            content.addView(warning, warningParams);
+        }
+        setStatusCard(card);
+    }
+
+    private void showErrorCard(String summary, String technical) {
+        MaterialCardView card = Widgets.card(this);
+        card.setStrokeColor(themeColor(com.google.android.material.R.attr.colorError));
+        LinearLayout content = Widgets.content(card);
+
+        LinearLayout header = Widgets.row(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(Widgets.iconBadge(this, R.drawable.ic_warning,
+                        com.google.android.material.R.attr.colorErrorContainer,
+                        com.google.android.material.R.attr.colorOnErrorContainer, 40),
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView title = Widgets.title(this, getString(R.string.patcher_failed));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.leftMargin = dp(12);
+        header.addView(title, titleParams);
+        content.addView(header, Widgets.matchWidth(this, 10));
+
+        content.addView(Widgets.body(this, summary), Widgets.matchWidth(this, 8));
+
+        final String safeTechnical = redactSensitiveDetail(technical);
+        if (!safeTechnical.isEmpty()) {
+            LinearLayout details = Widgets.column(this);
+            TextView detailView = Widgets.mono(this, safeTechnical);
+            detailView.setTextSize(11f);
+            details.addView(detailView, Widgets.matchWidth(this, 0));
+            details.setVisibility(View.GONE);
+
+            MaterialButton toggle = Widgets.textButton(this,
+                    getString(R.string.patcher_details_show), v -> { });
+            toggle.setOnClickListener(v -> {
+                boolean show = details.getVisibility() != View.VISIBLE;
+                Motion.toggleExpanded(details, show);
+                toggle.setText(show ? R.string.patcher_details_hide
+                        : R.string.patcher_details_show);
+            });
+            content.addView(toggle, Widgets.wrapWidth(this, 4));
+
+            LinearLayout actions = Widgets.row(this);
+            actions.addView(Widgets.outlinedButton(this,
+                            getString(R.string.patcher_copy_error),
+                            v -> Clipboard.copyText(this, "patcher-error", safeTechnical)),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            MaterialButton pickAgain = Widgets.textButton(this,
+                    getString(R.string.patcher_fab_pick), v -> {
+                        if (!busy) {
+                            pickApk();
+                        }
+                    });
+            LinearLayout.LayoutParams againParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            againParams.leftMargin = dp(8);
+            actions.addView(pickAgain, againParams);
+            content.addView(actions, Widgets.matchWidth(this, 8));
+            content.addView(details, Widgets.matchWidth(this, 0));
+        }
+        setStatusCard(card);
+    }
+
+    private void showSuccessCard(PatchOutcome outcome) {
+        MaterialCardView card = Widgets.card(this);
+        card.setStrokeColor(themeColor(
+                com.google.android.material.R.attr.colorPrimary));
+        LinearLayout content = Widgets.content(card);
+
+        LinearLayout header = Widgets.row(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(Widgets.iconBadge(this, R.drawable.ic_check,
+                        com.google.android.material.R.attr.colorPrimaryContainer,
+                        com.google.android.material.R.attr.colorOnPrimaryContainer, 40),
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView title = Widgets.title(this,
+                getString(R.string.patcher_ready_to_install));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.leftMargin = dp(12);
+        header.addView(title, titleParams);
+        content.addView(header, Widgets.matchWidth(this, 10));
+
+        final File output = outcome.output;
+        String path = output == null ? "" : output.getAbsolutePath();
+        content.addView(Widgets.keyValue(this, getString(R.string.patcher_info_output), path),
+                Widgets.matchWidth(this, 0));
+        content.addView(Widgets.keyValue(this, getString(R.string.patcher_info_sha256),
+                        Formatters.groupedHash(outcome.sha256)),
+                Widgets.matchWidth(this, 0));
+        if (!outcome.checks.isEmpty()) {
+            // Итог проверки по требованиям установщика Android: сжатый
+            // resources.arsc или невыровненные .so дают ошибку разбора пакета.
+            content.addView(Widgets.keyValue(this,
+                            getString(R.string.patcher_info_installer_check),
+                            getString(R.string.patcher_check_passed, outcome.checks.size())),
+                    Widgets.matchWidth(this, 0));
+        }
+
+        LinearLayout actions = Widgets.row(this);
+        MaterialButton install = Widgets.filledButton(this,
+                getString(R.string.patcher_install), v -> installApk(output));
+        install.setIconResource(R.drawable.ic_download);
+        install.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        actions.addView(install, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        MaterialButton copyPath = Widgets.textButton(this,
+                getString(R.string.patcher_copy_path),
+                v -> Clipboard.copyText(this, "patcher-output", path));
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        copyParams.leftMargin = dp(8);
+        actions.addView(copyPath, copyParams);
+        LinearLayout.LayoutParams actionParams = Widgets.matchWidth(this, 0);
+        actionParams.topMargin = dp(12);
+        content.addView(actions, actionParams);
+        setStatusCard(card);
+    }
+
+    // --- Плавающие кнопки -----------------------------------------------------
+
+    private void addFloatingButtons() {
+        LinearLayout bar = Widgets.row(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+
+        patchFab = new ExtendedFloatingActionButton(this);
+        patchFab.setText(R.string.patcher_fab_patch);
+        patchFab.setIconResource(R.drawable.ic_check);
+        patchFab.setVisibility(View.GONE);
+        patchFab.setOnClickListener(v -> {
+            if (!busy) {
+                startPatch();
+            }
+        });
+        LinearLayout.LayoutParams patchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        patchParams.rightMargin = dp(12);
+        bar.addView(patchFab, patchParams);
+
+        pickFab = new ExtendedFloatingActionButton(this);
+        pickFab.setText(R.string.patcher_fab_pick);
+        pickFab.setIconResource(R.drawable.ic_add);
+        pickFab.setOnClickListener(v -> {
+            if (!busy) {
+                pickApk();
+            }
+        });
+        bar.addView(pickFab, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.BOTTOM | Gravity.START;
+        params.setMargins(dp(16), 0, dp(16), dp(16));
+        content.addView(bar, params);
+    }
+
+    private void revealPatchFab() {
+        if (patchFab == null || patchFab.getVisibility() == View.VISIBLE) {
+            return;
+        }
+        patchFab.setVisibility(View.VISIBLE);
+        patchFab.setAlpha(0f);
+        patchFab.setScaleX(0.6f);
+        patchFab.setScaleY(0.6f);
+        patchFab.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(Motion.MEDIUM_2)
+                .setInterpolator(Motion.decelerate())
+                .start();
+    }
+
+    private void setBusy(boolean value) {
+        busy = value;
+        if (pickFab != null) {
+            pickFab.setEnabled(!value);
+            pickFab.setAlpha(value ? 0.5f : 1f);
+        }
+        if (patchFab != null) {
+            patchFab.setEnabled(!value);
+            patchFab.setAlpha(value ? 0.5f : 1f);
+        }
+    }
+
+    // --- Настройки подписи и полезной нагрузки --------------------------------
+
+    private MaterialCardView buildOptionsCard() {
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        content.addView(Widgets.eyebrow(this, getString(R.string.patcher_section_signing)));
+
+        signingStatus = Widgets.body(this, getString(R.string.patcher_signing_loading));
+        signingStatus.setTextColor(themeColor(
+                com.google.android.material.R.attr.colorOnSurface));
+        content.addView(signingStatus, Widgets.matchWidth(this, 8));
+
+        payloadStatus = Widgets.label(this, "");
+        content.addView(payloadStatus, Widgets.matchWidth(this, 0));
+
+        content.addView(Widgets.body(this, getString(R.string.patcher_signature_note)),
+                Widgets.matchWidth(this, 10));
+
+        MaterialButton importKey = Widgets.outlinedButton(this,
+                getString(R.string.patcher_signing_import), v -> {
+                    if (!busy) {
+                        pickSigningKeystore();
+                    }
+                });
+        content.addView(importKey, Widgets.matchWidth(this, 8));
+        content.addView(Widgets.body(this, getString(R.string.patcher_output_note)),
+                Widgets.matchWidth(this, 0));
+        return card;
     }
 
     /**
@@ -235,8 +620,8 @@ public final class PatcherActivity extends BaseScreenActivity {
     private void preparePayload() {
         File dir = new File(app().storageRoot(), "payload");
         File dex = new File(dir, "runtime-classes.dex");
-        // Replace the cached payload on each manager launch so application
-        // upgrades cannot keep an old runtime/native ABI pair in private files.
+        // Payload перезаписывается на каждом запуске менеджера, чтобы обновление
+        // приложения не оставило старую пару runtime/native.
         boolean ok = copyAsset("tmoduled/runtime-classes.dex", dex);
         File nativeRoot = new File(dir, "native");
         copyAsset("tmoduled/native/arm64-v8a/libtmoduled-hook.so",
@@ -251,12 +636,16 @@ public final class PatcherActivity extends BaseScreenActivity {
             if (ready) {
                 payloadDex = dex;
                 payloadNativeRoot = nativeRoot;
-                updatePlanButton();
+                if (payloadStatus != null) {
+                    payloadStatus.setText(getString(R.string.patcher_payload_ready));
+                }
             } else {
-                planButton.setEnabled(false);
-                patchButton.setEnabled(false);
-                Dialogs.showError(this, getString(R.string.state_error),
-                        getString(R.string.patcher_payload_missing));
+                if (payloadStatus != null) {
+                    payloadStatus.setText(R.string.patcher_payload_missing);
+                    payloadStatus.setTextColor(themeColor(
+                            com.google.android.material.R.attr.colorError));
+                }
+                showErrorCard(getString(R.string.patcher_payload_missing), "");
             }
         });
     }
@@ -279,6 +668,8 @@ public final class PatcherActivity extends BaseScreenActivity {
             return false;
         }
     }
+
+    // --- Выбор APK ------------------------------------------------------------
 
     private void pickApk() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -315,19 +706,19 @@ public final class PatcherActivity extends BaseScreenActivity {
         }
         selectedApk = null;
         analysis = null;
-        plan = null;
+        progressActive = false;
         final int generation = ++apkSelectionGeneration;
-        planGeneration++;
-        clearReportSections();
-        hideRunningStatus();
-        patchButton.setEnabled(false);
-        updatePlanButton();
+        patchGeneration++;
+        patchFab.setVisibility(View.GONE);
+        setBusy(false);
+        resetLog();
+        progressCard.setVisibility(View.INVISIBLE);
         AppExecutors.get().background(() -> {
             File work = new File(app().storageRoot(), "patcher-input");
             if (!work.isDirectory() && !work.mkdirs()) {
                 AppExecutors.get().main(() -> {
                     if (isScreenActive() && generation == apkSelectionGeneration) {
-                        showPatcherError("WORKSPACE", "Нет рабочего каталога");
+                        fail("WORKSPACE", "Нет рабочего каталога");
                     }
                 });
                 return;
@@ -355,12 +746,16 @@ public final class PatcherActivity extends BaseScreenActivity {
                 }
                 AppExecutors.get().main(() -> {
                     if (isScreenActive() && generation == apkSelectionGeneration) {
-                        showPatcherError("READ_APK",
-                                "Не удалось прочитать файл: " + e.getMessage());
+                        fail("READ_APK", "Не удалось прочитать файл: " + e.getMessage());
                     }
                 });
                 return;
             }
+            AppExecutors.get().main(() -> {
+                if (isScreenActive() && generation == apkSelectionGeneration) {
+                    appendLog("Файл скопирован во внутреннее хранилище");
+                }
+            });
             Result<ApkAnalysis> analyzed = ApkAnalyzer.analyze(copy);
             File copiedApk = copy;
             AppExecutors.get().main(() -> {
@@ -372,17 +767,17 @@ public final class PatcherActivity extends BaseScreenActivity {
                 if (!analyzed.isOk()) {
                     //noinspection ResultOfMethodCallIgnored
                     copiedApk.delete();
-                    showPatcherError(analyzed.errorCode(), analyzed.errorMessage());
+                    fail(analyzed.errorCode(), analyzed.errorMessage());
                     return;
                 }
                 selectedApk = copiedApk;
                 analysis = analyzed.value();
-                plan = null;
-                patchButton.setEnabled(false);
-                updatePlanButton();
-                analysisReport = addReport(
-                        getString(R.string.patcher_report_analysis_title),
-                        analysis.toReportText(), "analysis");
+                appendLog("APK прочитан: " + analysis.packageId + " " + analysis.versionName);
+                appendLog("Записей ABI: " + analysis.abis.size()
+                        + ", .so: " + analysis.nativeLibraries.size()
+                        + ", dex: " + analysis.dexEntries.size());
+                showAnalysisCard();
+                revealPatchFab();
             });
         });
     }
@@ -428,25 +823,31 @@ public final class PatcherActivity extends BaseScreenActivity {
         return -1;
     }
 
+    // --- Патч -----------------------------------------------------------------
+
     private List<Integer> selectedAbis() {
         List<Integer> abis = new ArrayList<>();
-        if (abiArm64.isChecked()) {
+        if (analysis != null) {
+            if (analysis.abis.contains("arm64-v8a")) {
+                abis.add(AbiSupport.ARM64_V8A);
+            }
+            if (analysis.abis.contains("armeabi-v7a")) {
+                abis.add(AbiSupport.ARMEABI_V7A);
+            }
+            if (analysis.abis.contains("x86_64")) {
+                abis.add(AbiSupport.X86_64);
+            }
+        }
+        if (abis.isEmpty()) {
             abis.add(AbiSupport.ARM64_V8A);
-        }
-        if (abiArmV7.isChecked()) {
-            abis.add(AbiSupport.ARMEABI_V7A);
-        }
-        if (abiX86_64.isChecked()) {
-            abis.add(AbiSupport.X86_64);
         }
         return abis;
     }
 
     private CompatibilityProfile profileFor(ApkAnalysis analysis) {
-        // Профиль первой поставки (§28): фактический вход и выбранные ABI.
-        // versionName не фиксируется: пользователь сам выбирает версию APK.
+        // Профиль первой поставки (§28): фактический вход и ABI выбранного APK.
         List<Integer> abis = selectedAbis();
-        String abiName = AbiSupport.name(abis.isEmpty() ? AbiSupport.ARM64_V8A : abis.get(0));
+        String abiName = AbiSupport.name(abis.get(0));
         CompatibilityProfile.Builder builder = CompatibilityProfile
                 .builder(analysis.packageId + "-" + abiName)
                 .packageId(analysis.packageId)
@@ -456,47 +857,6 @@ public final class PatcherActivity extends BaseScreenActivity {
                 .note("Профиль создан по фактическому анализу выбранного APK");
         builder.supportedAbis(abis.toArray(new Integer[0]));
         return builder.build();
-    }
-
-    private void buildPlan() {
-        SigningKeys.Loaded selectedSigningKey = signingKey;
-        if (selectedApk == null || payloadDex == null || selectedSigningKey == null) {
-            return;
-        }
-        List<Integer> abis = selectedAbis();
-        if (abis.isEmpty()) {
-            Dialogs.showError(this, getString(R.string.state_error),
-                    "Выберите хотя бы один ABI");
-            return;
-        }
-        removeReport(planReport);
-        planReport = null;
-        removeReport(errorReport);
-        errorReport = null;
-        patchButton.setEnabled(false);
-        planButton.setEnabled(false);
-        final int generation = ++planGeneration;
-        AppExecutors.get().background(() -> {
-            PatcherEngine engine = new PatcherEngine(payload(),
-                    new File(app().storageRoot(), "patcher-work"));
-            Result<PatchPlan> planned = engine.plan(selectedApk, profileFor(analysis), abis,
-                    null, selectedSigningKey.fingerprint, null);
-            AppExecutors.get().main(() -> {
-                if (!isScreenActive() || generation != planGeneration) {
-                    return;
-                }
-                if (!planned.isOk()) {
-                    updatePlanButton();
-                    showPatcherError(planned.errorCode(), planned.errorMessage());
-                    return;
-                }
-                plan = planned.value();
-                planReport = addReport(getString(R.string.patcher_report_plan_title),
-                        plan.toText(), "plan");
-                patchButton.setEnabled(plan.canProceed());
-                updatePlanButton();
-            });
-        });
     }
 
     private RuntimePayload payload() {
@@ -517,65 +877,191 @@ public final class PatcherActivity extends BaseScreenActivity {
         return builder.build();
     }
 
-    private void confirmAndPatch() {
-        if (plan == null) {
-            return;
-        }
-        Dialogs.confirmWithConsequences(this,
-                getString(R.string.patcher_run),
-                getString(R.string.patcher_original_untouched),
-                "исходный APK не изменяется; готовый файл появится в каталоге публикации "
-                        + "только если подпись и все проверки пройдены",
-                getString(R.string.action_ok),
-                this::runPatch);
-    }
+    /** Одна кнопка «Патчить»: план строится автоматически, без отдельного шага. */
+    private boolean allFilesHintShown;
 
-    private void runPatch() {
+    private void startPatch() {
         SigningKeys.Loaded selectedSigningKey = signingKey;
-        if (selectedSigningKey == null) {
-            showPatcherError("SIGNING", getString(R.string.patcher_signing_missing));
+        if (analysis == null || selectedApk == null) {
             return;
         }
-        patchButton.setEnabled(false);
-        planButton.setEnabled(false);
-        removeReport(outcomeReport);
-        outcomeReport = null;
-        removeReport(errorReport);
-        errorReport = null;
-        showRunningStatus();
+        if (selectedSigningKey == null) {
+            fail("SIGNING", getString(R.string.patcher_signing_missing));
+            return;
+        }
+        if (payloadDex == null) {
+            fail("PAYLOAD", getString(R.string.patcher_payload_missing));
+            return;
+        }
+        maybeOfferAllFilesAccess();
+        final int generation = ++patchGeneration;
+        setBusy(true);
+        resetLog();
+        if (!logExpanded) {
+            setLogExpanded(true);
+        }
+        showProgress();
+        appendLog("Старт патча: " + analysis.packageId + " " + analysis.versionName);
+
+        final File apk = selectedApk;
+        final ApkAnalysis currentAnalysis = analysis;
         AppExecutors.get().background(() -> {
             PatcherEngine engine = new PatcherEngine(payload(),
                     new File(app().storageRoot(), "patcher-work"));
-            File publicDir = publicOutputDir();
-            String outputName = analysis.packageId + "-tmoduled-v"
-                    + analysis.versionName + ".apk";
-            Result<PatchOutcome> patched = engine.patch(plan, selectedApk, selectedSigningKey,
-                    outputName, publicDir);
+            Result<PatchPlan> planned = engine.plan(apk, profileFor(currentAnalysis),
+                    selectedAbis(), null, selectedSigningKey.fingerprint, null);
+            if (!planned.isOk()) {
+                AppExecutors.get().main(() -> {
+                    if (isScreenActive() && generation == patchGeneration) {
+                        setBusy(false);
+                        fail(planned.errorCode(), planned.errorMessage());
+                    }
+                });
+                return;
+            }
+            PatchPlan plan = planned.value();
             AppExecutors.get().main(() -> {
-                if (!isScreenActive()) {
+                if (isScreenActive() && generation == patchGeneration) {
+                    appendLog("План: " + (plan.canProceed() ? "можно патчить" : "есть блокеры"));
+                }
+            });
+            if (!plan.canProceed()) {
+                AppExecutors.get().main(() -> {
+                    if (isScreenActive() && generation == patchGeneration) {
+                        setBusy(false);
+                        fail("PLAN", String.join("\n", plan.blockers));
+                    }
+                });
+                return;
+            }
+            File publicDir = publicOutputDir();
+            AppExecutors.get().main(() -> {
+                if (isScreenActive() && generation == patchGeneration) {
+                    appendLog("Папка результата: " + publicDir);
+                }
+            });
+            String outputName = currentAnalysis.packageId + "-tmoduled-v"
+                    + currentAnalysis.versionName + ".apk";
+            Result<PatchOutcome> patched = engine.patch(plan, apk, selectedSigningKey,
+                    outputName, publicDir, (percent, stage) ->
+                            AppExecutors.get().main(() -> {
+                                if (isScreenActive() && generation == patchGeneration) {
+                                    updateProgress(percent, stage);
+                                }
+                            }));
+            AppExecutors.get().main(() -> {
+                if (!isScreenActive() || generation != patchGeneration) {
                     return;
                 }
-                planButton.setEnabled(true);
-                hideRunningStatus();
+                setBusy(false);
                 if (!patched.isOk()) {
-                    showPatcherError(patched.errorCode(), patched.errorMessage());
+                    fail(patched.errorCode(), patched.errorMessage());
                     return;
                 }
                 PatchOutcome outcome = patched.value();
                 saveLastPatchReport(outcome);
-                patchButton.setEnabled(false);
-                String resultTitle = outcome.succeeded()
-                        ? getString(R.string.patcher_done, outputName)
-                        : getString(R.string.patcher_failed);
-                outcomeReport = addReport(resultTitle, outcome.toReportText(), "patch-report");
                 if (!outcome.succeeded()) {
-                    showPatcherError("VERIFY", String.join("\n", outcome.blockers));
+                    updateProgress(progressValue, "Проверка результата");
+                    fail("VERIFY", String.join("\n", outcome.blockers));
                     return;
                 }
+                updateProgress(100, "Готово");
+                appendLog("Готовый APK: " + outcome.output);
+                appendLog("SHA-256: " + outcome.sha256);
+                for (String check : outcome.checks) {
+                    appendLog("Проверка: " + check);
+                }
+                showSuccessCard(outcome);
+                snack(getString(R.string.patcher_ready_to_install));
                 offerBundledRegionModule();
             });
         });
     }
+
+    private void fail(String code, String detail) {
+        String summary = localizedErrorSummary(code);
+        String technical = code == null || code.isEmpty()
+                ? detail : code + (detail == null || detail.isEmpty() ? "" : ": " + detail);
+        appendLog("ОШИБКА: " + technical);
+        if (progressActive) {
+            // Ошибка во время патча: полоса замирает на достигнутом проценте.
+            freezeProgressWithError();
+        } else if (progressCard != null) {
+            // Ошибка анализа/выбора файла: прогресса ещё нет, полосу не показываем.
+            progressCard.setVisibility(View.INVISIBLE);
+        }
+        showErrorCard(summary, technical);
+    }
+
+    private String localizedErrorSummary(String code) {
+        if ("APK_CHANGED".equals(code)) {
+            return getString(R.string.patcher_error_apk_changed);
+        }
+        if ("APK_ENTRY_CORRUPT".equals(code)) {
+            return getString(R.string.patcher_error_apk_corrupt);
+        }
+        if ("APK_ENTRY_UNREADABLE".equals(code)
+                || "APK_UNSUPPORTED_COMPRESSION".equals(code)) {
+            return getString(R.string.patcher_error_apk_entry_unreadable);
+        }
+        if ("APK_MANIFEST_UNREADABLE".equals(code)
+                || "APK_NO_MANIFEST".equals(code)
+                || "APK_NO_PACKAGE".equals(code)) {
+            return getString(R.string.patcher_error_apk_manifest);
+        }
+        if ("SIGN_FAILED".equals(code)) {
+            return getString(R.string.patcher_error_sign_failed);
+        }
+        if ("VERIFY_STRUCTURE".equals(code)) {
+            return getString(R.string.patcher_error_verify_structure);
+        }
+        if ("PATCH_OUTPUT_CORRUPT".equals(code)) {
+            return getString(R.string.patcher_error_output_corrupt);
+        }
+        if ("PATCH_OUTPUT_UNWRITABLE".equals(code)
+                || "PATCH_NO_OUTDIR".equals(code)) {
+            return getString(R.string.patcher_error_output_unwritable);
+        }
+        if (code != null && code.startsWith("APK_")) {
+            return getString(R.string.patcher_error_apk_invalid);
+        }
+        return getString(R.string.patcher_error_generic);
+    }
+
+    private String redactSensitiveDetail(String detail) {
+        if (detail == null) {
+            return "";
+        }
+        StringBuilder safe = new StringBuilder(detail.length());
+        boolean privateKey = false;
+        for (String line : detail.split("\\r?\\n", -1)) {
+            String lower = line.toLowerCase(Locale.ROOT);
+            if (lower.contains("-----begin") && lower.contains("private key")) {
+                privateKey = true;
+                safe.append("[private key hidden]\n");
+                continue;
+            }
+            if (privateKey) {
+                if (lower.contains("-----end") && lower.contains("private key")) {
+                    privateKey = false;
+                }
+                continue;
+            }
+            if (lower.contains("fingerprint") || lower.contains("alias")
+                    || lower.contains("certificate") || lower.contains("sha-256")
+                    || lower.contains("sha256") || lower.contains("signature")
+                    || lower.contains("подпись") || lower.contains("private key")
+                    || lower.contains("password") || lower.contains("passwd")
+                    || lower.contains("passphrase") || lower.contains("secret")) {
+                safe.append("[sensitive signing detail hidden]\n");
+            } else {
+                safe.append(line).append('\n');
+            }
+        }
+        return safe.toString().trim();
+    }
+
+    // --- Подпись --------------------------------------------------------------
 
     /** Creates the persistent first-run key, or loads the existing default key. */
     private void initializeDefaultSigningKey() {
@@ -591,47 +1077,28 @@ public final class PatcherActivity extends BaseScreenActivity {
                 }
                 if (!result.isOk()) {
                     signingStatus.setText(R.string.patcher_signing_unavailable);
-                    updatePlanButton();
-                    showPatcherError(result.errorCode(), result.errorMessage());
+                    fail(result.errorCode(), result.errorMessage());
                     return;
                 }
                 signingKey = result.value();
                 signingStatus.setText(R.string.patcher_signing_ready_default);
-                patchButton.setEnabled(false);
-                updatePlanButton();
             });
         });
     }
 
-    private void updatePlanButton() {
-        if (planButton != null) {
-            planButton.setEnabled(payloadDex != null && selectedApk != null && signingKey != null);
-        }
-    }
-
     private void pickSigningKeystore() {
         signingGeneration++;
-        planGeneration++;
         signingKey = null;
-        plan = null;
-        removeReport(planReport);
-        planReport = null;
-        removeReport(errorReport);
-        errorReport = null;
         if (signingStatus != null) {
             signingStatus.setText(R.string.patcher_signing_loading);
         }
-        if (patchButton != null) {
-            patchButton.setEnabled(false);
-        }
-        updatePlanButton();
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
         try {
             startActivityForResult(intent, REQUEST_PICK_KEYSTORE);
         } catch (android.content.ActivityNotFoundException e) {
-            showPatcherError("KEYSTORE_PICKER", e.getMessage());
+            fail("KEYSTORE_PICKER", e.getMessage());
         }
     }
 
@@ -657,14 +1124,14 @@ public final class PatcherActivity extends BaseScreenActivity {
                     if (target.isFile() && !target.delete()) {
                         //noinspection ResultOfMethodCallIgnored
                         copiedKeystore.delete();
-                        showPatcherError("KEYSTORE_IMPORT",
+                        fail("KEYSTORE_IMPORT",
                                 "Не удалось заменить ранее импортированный keystore");
                         return;
                     }
                     if (!copiedKeystore.renameTo(target)) {
                         //noinspection ResultOfMethodCallIgnored
                         copiedKeystore.delete();
-                        showPatcherError("KEYSTORE_IMPORT",
+                        fail("KEYSTORE_IMPORT",
                                 "Не удалось сохранить keystore во внутреннее хранилище");
                         return;
                     }
@@ -677,7 +1144,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                 }
                 AppExecutors.get().main(() -> {
                     if (isScreenActive() && generation == signingGeneration) {
-                        showPatcherError("KEYSTORE_IMPORT", e.getMessage());
+                        fail("KEYSTORE_IMPORT", e.getMessage());
                     }
                 });
             }
@@ -739,7 +1206,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                 if (!aliases.isOk()) {
                     Arrays.fill(storePassword, '\0');
                     Arrays.fill(keyPassword, '\0');
-                    showPatcherError(aliases.errorCode(), aliases.errorMessage());
+                    fail(aliases.errorCode(), aliases.errorMessage());
                     return;
                 }
                 List<String> names = aliases.value();
@@ -781,213 +1248,258 @@ public final class PatcherActivity extends BaseScreenActivity {
                     return;
                 }
                 if (!loaded.isOk()) {
-                    showPatcherError(loaded.errorCode(), loaded.errorMessage());
+                    fail(loaded.errorCode(), loaded.errorMessage());
                     return;
                 }
                 signingKey = loaded.value();
-                plan = null;
-                removeReport(planReport);
-                planReport = null;
-                patchButton.setEnabled(false);
                 signingStatus.setText(R.string.patcher_signing_ready_external);
-                updatePlanButton();
+                appendLog("Загружен внешний ключ подписи");
             });
         });
     }
 
-    private void showRunningStatus() {
-        if (runningStatus == null) {
-            runningStatus = body(getString(R.string.patcher_running));
-            runningStatus.setContentDescription(
-                    getString(R.string.patcher_running_content_description));
-            column.addView(runningStatus, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        } else {
-            runningStatus.setText(R.string.patcher_running);
-            runningStatus.setVisibility(View.VISIBLE);
+    // --- Установка результата -------------------------------------------------
+
+    private void installApk(File apk) {
+        if (apk == null || !apk.isFile()) {
+            snack(getString(R.string.patcher_installer_missing));
+            return;
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            snack(getString(R.string.patcher_unknown_sources), getString(R.string.action_ok),
+                    () -> {
+                        Intent settings = new Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()));
+                        try {
+                            startActivity(settings);
+                        } catch (android.content.ActivityNotFoundException e) {
+                            snack(getString(R.string.patcher_installer_missing));
+                        }
+                    });
+            return;
+        }
+        installThroughSession(apk);
     }
 
-    private void hideRunningStatus() {
-        if (runningStatus != null) {
-            column.removeView(runningStatus);
-            runningStatus = null;
-        }
-    }
-
-    private void clearReportSections() {
-        removeReport(analysisReport);
-        removeReport(planReport);
-        removeReport(outcomeReport);
-        removeReport(errorReport);
-        analysisReport = null;
-        planReport = null;
-        outcomeReport = null;
-        errorReport = null;
-    }
-
-    private void removeReport(ReportSection section) {
-        if (section != null && section.card.getParent() == column) {
-            column.removeView(section.card);
-        }
-    }
-
-    private ReportSection addReport(String heading, String reportText, String clipboardLabel) {
-        String safeReport = redactSensitiveDetail(reportText);
-        ReportSection section = new ReportSection(heading, safeReport, clipboardLabel);
-        if (clipboardLabel != null) {
-            section.copy.setOnClickListener(v ->
-                    Clipboard.copyText(this, clipboardLabel, safeReport));
-        }
-        column.addView(section.card);
-        return section;
-    }
-
-    /** Shows a short actionable message while keeping technical details behind a disclosure. */
-    private void showPatcherError(String code, String detail) {
-        String safeDetail = redactSensitiveDetail(detail);
-        String technical = code == null || code.isEmpty()
-                ? safeDetail : code + (safeDetail.isEmpty() ? "" : ": " + safeDetail);
-        Dialogs.showErrorWithDetails(this, getString(R.string.patcher_failed),
-                localizedErrorSummary(code), technical);
-        removeReport(errorReport);
-        errorReport = null;
-        if (!technical.isEmpty()) {
-            errorReport = addReport(getString(R.string.patcher_error_details_title),
-                    technical, null);
-        }
-    }
-
-    private String localizedErrorSummary(String code) {
-        if ("APK_CHANGED".equals(code)) {
-            return getString(R.string.patcher_error_apk_changed);
-        }
-        if ("APK_ENTRY_UNREADABLE".equals(code)
-                || "APK_UNSUPPORTED_COMPRESSION".equals(code)) {
-            return getString(R.string.patcher_error_apk_entry_unreadable);
-        }
-        if ("APK_MANIFEST_UNREADABLE".equals(code)
-                || "APK_NO_MANIFEST".equals(code)
-                || "APK_NO_PACKAGE".equals(code)) {
-            return getString(R.string.patcher_error_apk_manifest);
-        }
-        if (code != null && code.startsWith("APK_")) {
-            return getString(R.string.patcher_error_apk_invalid);
-        }
-        return getString(R.string.patcher_failed);
-    }
-
-    private String redactSensitiveDetail(String detail) {
-        if (detail == null) {
-            return "";
-        }
-        StringBuilder safe = new StringBuilder(detail.length());
-        boolean privateKey = false;
-        for (String line : detail.split("\\r?\\n", -1)) {
-            String lower = line.toLowerCase(java.util.Locale.ROOT);
-            if (lower.contains("-----begin") && lower.contains("private key")) {
-                privateKey = true;
-                safe.append("[private key hidden]\n");
-                continue;
-            }
-            if (privateKey) {
-                if (lower.contains("-----end") && lower.contains("private key")) {
-                    privateKey = false;
+    /**
+     * Установка через {@link android.content.pm.PackageInstaller.Session}: байты
+     * APK копирует сам менеджер, как это делают файловые менеджеры.
+     *
+     * <p>Прежний путь ({@code ACTION_VIEW} + {@code FileProvider}) зависел от
+     * того, как системный установщик читает {@code content://} на файл из
+     * {@code Android/data/<пакет>/files}: часть прошивок на этом ломается и
+     * сообщает «There was a problem while parsing the package», хотя APK
+     * корректен. Сессия же отдаёт байты напрямую и возвращает точный код
+     * отказа установщика, который мы показываем пользователю.</p>
+     */
+    private void installThroughSession(File apk) {
+        final long size = apk.length();
+        appendLog(getString(R.string.patcher_install_copying));
+        registerInstallResultReceiver();
+        AppExecutors.get().background(() -> {
+            String failure = null;
+            try {
+                android.content.pm.PackageInstaller installer =
+                        getPackageManager().getPackageInstaller();
+                android.content.pm.PackageInstaller.SessionParams params =
+                        new android.content.pm.PackageInstaller.SessionParams(
+                                android.content.pm.PackageInstaller.SessionParams
+                                        .MODE_FULL_INSTALL);
+                params.setSize(size);
+                int sessionId = installer.createSession(params);
+                Intent result = new Intent(ACTION_INSTALL_RESULT).setPackage(getPackageName());
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    flags |= PendingIntent.FLAG_MUTABLE;
                 }
-                continue;
+                PendingIntent pending = PendingIntent.getBroadcast(this, sessionId, result, flags);
+                android.content.pm.PackageInstaller.Session session =
+                        installer.openSession(sessionId);
+                try {
+                    try (OutputStream out = session.openWrite("base.apk", 0, size);
+                         InputStream in = new FileInputStream(apk)) {
+                        byte[] buffer = new byte[256 * 1024];
+                        long copied = 0;
+                        int loggedPercent = 0;
+                        int read;
+                        while ((read = in.read(buffer)) > 0) {
+                            out.write(buffer, 0, read);
+                            copied += read;
+                            int percent = (int) (100L * copied / Math.max(1L, size));
+                            if (percent / 25 > loggedPercent) {
+                                loggedPercent = percent / 25;
+                                final int shown = percent;
+                                AppExecutors.get().main(() -> appendLog(
+                                        getString(R.string.patcher_install_copying_progress,
+                                                shown)));
+                            }
+                        }
+                        out.flush();
+                        session.fsync(out);
+                    }
+                    session.commit(pending.getIntentSender());
+                } finally {
+                    session.close();
+                }
+            } catch (Exception e) {
+                failure = e.getClass().getSimpleName()
+                        + (e.getMessage() == null ? "" : ": " + e.getMessage());
             }
-            if (lower.contains("fingerprint") || lower.contains("alias")
-                    || lower.contains("certificate") || lower.contains("sha-256")
-                    || lower.contains("sha256") || lower.contains("signature")
-                    || lower.contains("подпись") || lower.contains("private key")
-                    || lower.contains("password") || lower.contains("passwd")
-                    || lower.contains("passphrase") || lower.contains("secret")) {
-                safe.append("[sensitive signing detail hidden]\n");
-            } else {
-                safe.append(line).append('\n');
-            }
-        }
-        return safe.toString().trim();
+            final String error = failure;
+            AppExecutors.get().main(() -> {
+                if (error == null) {
+                    return;
+                }
+                // Сессия недоступна (запрет политики устройства, нет места):
+                // прежний путь через FileProvider остаётся запасным вариантом.
+                appendLog(getString(R.string.patcher_install_session_failed, error));
+                installThroughIntent(apk);
+            });
+        });
     }
 
-    private final class ReportSection {
-        private final MaterialCardView card;
-        private final MaterialButton toggle;
-        private final TextView details;
-        private final MaterialButton copy;
-        private final String heading;
-        private boolean expanded;
-
-        ReportSection(String heading, String reportText, String clipboardLabel) {
-            this.heading = heading;
-            card = new MaterialCardView(PatcherActivity.this);
-            card.setCardBackgroundColor(themeColor(
-                    com.google.android.material.R.attr.colorSurfaceContainerLow));
-            card.setStrokeColor(themeColor(
-                    com.google.android.material.R.attr.colorOutlineVariant));
-            card.setStrokeWidth(dp(1));
-            card.setRadius(dp(12));
-            card.setCardElevation(0);
-            card.setUseCompatPadding(false);
-            card.setContentPadding(dp(8), dp(4), dp(8), dp(8));
-
-            LinearLayout inner = new LinearLayout(PatcherActivity.this);
-            inner.setOrientation(LinearLayout.VERTICAL);
-
-            toggle = patcherTextButton("", v -> setExpanded(!expanded));
-            toggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            toggle.setMinHeight(dp(52));
-            toggle.setInsetTop(0);
-            toggle.setInsetBottom(0);
-            toggle.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
-            toggle.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
-            inner.addView(toggle, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            details = mono(reportText == null ? "" : reportText);
-            details.setContentDescription(getString(
-                    R.string.patcher_report_content_description));
-            details.setPadding(dp(8), dp(12), dp(8), dp(4));
-            details.setVisibility(View.GONE);
-            inner.addView(details, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            copy = clipboardLabel == null ? null
-                    : patcherTextButton(getString(R.string.patcher_copy_report),
-                    v -> Clipboard.copyText(PatcherActivity.this, clipboardLabel, reportText));
-            if (copy != null) {
-                copy.setContentDescription(getString(
-                        R.string.patcher_report_copy_description, heading));
-                copy.setVisibility(View.GONE);
-                inner.addView(copy);
-            }
-
-            card.addView(inner, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            params.bottomMargin = dp(10);
-            card.setLayoutParams(params);
-            setExpanded(false);
-        }
-
-        private void setExpanded(boolean expanded) {
-            this.expanded = expanded;
-            details.setVisibility(expanded ? View.VISIBLE : View.GONE);
-            if (copy != null) {
-                copy.setVisibility(expanded ? View.VISIBLE : View.GONE);
-            }
-            toggle.setSelected(expanded);
-            toggle.setText(getString(expanded
-                    ? R.string.patcher_report_header_expanded
-                    : R.string.patcher_report_header_collapsed, heading));
-            toggle.setContentDescription(getString(expanded
-                    ? R.string.patcher_report_collapse_description
-                    : R.string.patcher_report_expand_description, heading));
+    /** Запасной путь: системный установщик с {@code content://} на опубликованный APK. */
+    private void installThroughIntent(File apk) {
+        try {
+            Uri uri = FileProvider.getUriForFile(this,
+                    getPackageName() + ".fileprovider", apk);
+            Intent intent = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (IllegalArgumentException | android.content.ActivityNotFoundException e) {
+            snack(getString(R.string.patcher_installer_missing));
         }
     }
 
-    /** Отчёт последнего патча сохраняется для экрана доступов (§15.2, diff manifest). */
+    /** Результат установки из сессии: точный код отказа вместо «не удалось». */
+    private void registerInstallResultReceiver() {
+        if (installResultReceiver != null) {
+            return;
+        }
+        installResultReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                int status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS,
+                        android.content.pm.PackageInstaller.STATUS_FAILURE);
+                String message = intent.getStringExtra(
+                        android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
+                if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    android.os.Parcelable raw = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                    Intent confirmation = raw instanceof Intent ? (Intent) raw : null;
+                    if (confirmation != null) {
+                        try {
+                            startActivity(confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        } catch (android.content.ActivityNotFoundException e) {
+                            snack(getString(R.string.patcher_installer_missing));
+                        }
+                    }
+                    return;
+                }
+                if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+                    appendLog(getString(R.string.patcher_install_done));
+                    snack(getString(R.string.patcher_install_done));
+                    return;
+                }
+                String detail = message == null || message.isEmpty()
+                        ? getString(R.string.patcher_install_status_unknown, status)
+                        : message;
+                appendLog(getString(R.string.patcher_install_failed, detail));
+                new MaterialAlertDialogBuilder(PatcherActivity.this)
+                        .setTitle(R.string.patcher_install_failed_title)
+                        .setMessage(detail)
+                        .setPositiveButton(R.string.action_ok, null)
+                        .setNeutralButton(R.string.patcher_copy_error,
+                                (dialog, which) -> Clipboard.copyText(
+                                        PatcherActivity.this, "install-error", detail))
+                        .show();
+            }
+        };
+        IntentFilter filter = new IntentFilter(ACTION_INSTALL_RESULT);
+        ContextCompat.registerReceiver(this, installResultReceiver, filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    // --- Публикация и отчёты --------------------------------------------------
+
+    /**
+     * Android 11+ разрешает запись в /storage/emulated/0 только с доступом
+     * «Все файлы». Без него патч работает (APK уходит в app-specific каталог),
+     * но об этом стоит сказать один раз и дать кнопку на настройки.
+     */
+    private void maybeOfferAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || allFilesHintShown) {
+            return;
+        }
+        if (Environment.isExternalStorageManager()) {
+            return;
+        }
+        File shared = new File(Environment.getExternalStorageDirectory(), "tmoduled");
+        if (isWritableDirectory(shared)) {
+            return;
+        }
+        allFilesHintShown = true;
+        snack(getString(R.string.patcher_all_files_hint),
+                getString(R.string.patcher_all_files_hint_action), () -> {
+                    try {
+                        startActivity(new Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        try {
+                            startActivity(new Intent(
+                                    Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        } catch (android.content.ActivityNotFoundException ignored) {
+                            snack(getString(R.string.patcher_all_files_hint_settings_missing));
+                        }
+                    }
+                });
+    }
+
+    /**
+     * Каталог, куда публикуется готовый APK. На Android 10+ scoped storage
+     * запрещает запись в /storage/emulated/0 без разрешения «Все файлы»:
+     * поэтому каталог проверяется реальной записью, а при отказе берётся
+     * app-specific папка (она видна установщику через FileProvider).
+     */
+    private File publicOutputDir() {
+        File shared = new File(Environment.getExternalStorageDirectory(), "tmoduled");
+        if (isWritableDirectory(shared)) {
+            return shared;
+        }
+        File appSpecific = getExternalFilesDir("tmoduled");
+        if (appSpecific != null && isWritableDirectory(appSpecific)) {
+            return appSpecific;
+        }
+        File internal = new File(app().storageRoot(), "out");
+        isWritableDirectory(internal);
+        return internal;
+    }
+
+    /** Проверяет каталог настоящей записью: `mkdirs()` на scoped storage врёт. */
+    private boolean isWritableDirectory(File directory) {
+        if (directory == null) {
+            return false;
+        }
+        try {
+            if (!directory.isDirectory() && !directory.mkdirs()) {
+                return false;
+            }
+            File probe = new File(directory, ".write-probe-" + System.nanoTime());
+            try (java.io.FileOutputStream ignored = new java.io.FileOutputStream(probe)) {
+                ignored.write(0);
+            }
+            //noinspection ResultOfMethodCallIgnored
+            probe.delete();
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     private void saveLastPatchReport(PatchOutcome outcome) {
         try {
             java.nio.file.Files.write(
@@ -1026,26 +1538,16 @@ public final class PatcherActivity extends BaseScreenActivity {
                     Result<dev.moduled.manager.storage.InstallOutcome> installed =
                             dev.moduled.manager.BundledModules.install(this, app(), assetName);
                     AppExecutors.get().main(() -> {
+                        if (!isScreenActive()) {
+                            return;
+                        }
                         if (!installed.isOk()) {
                             Dialogs.showError(this, getString(R.string.state_error),
                                     installed.errorCode() + ": " + installed.errorMessage());
+                        } else {
+                            snack(getString(R.string.modules_install_bundled));
                         }
                     });
                 }));
-    }
-
-    /**
-     * Каталог публикации (§20.4): готовые артефакты — в
-     * {@code /storage/emulated/0/tmoduled}. Если общего хранилища нет
-     * (ограничения ОС), используется каталог внешнего хранилища приложения,
-     * а путь честно показывается в отчёте.
-     */
-    private File publicOutputDir() {
-        File shared = new File(Environment.getExternalStorageDirectory(), "tmoduled");
-        if (shared.isDirectory() || shared.mkdirs()) {
-            return shared;
-        }
-        File fallback = getExternalFilesDir("tmoduled");
-        return fallback != null ? fallback : new File(app().storageRoot(), "out");
     }
 }

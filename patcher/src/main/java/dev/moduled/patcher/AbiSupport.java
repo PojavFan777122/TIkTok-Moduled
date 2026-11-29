@@ -40,13 +40,27 @@ public final class AbiSupport {
         return names;
     }
 
-    /** Пересечение выбранных ABI с фактически присутствующими в APK. */
+    /**
+     * Пересечение выбранных ABI с фактически присутствующими в APK.
+     *
+     * <p>{@code selected == null} означает «все ABI, которые есть в APK»: так
+     * вызывают план без явного выбора, и раньше это падало с NPE.
+     */
     public static List<String> resolve(List<Integer> selected, Iterable<String> presentInApk) {
+        List<String> present = new ArrayList<>();
+        for (String entry : presentInApk) {
+            if (fromName(entry) >= 0 && !present.contains(entry)) {
+                present.add(entry);
+            }
+        }
+        if (selected == null) {
+            return present;
+        }
         List<String> resolved = new ArrayList<>();
         for (Integer abi : selected) {
-            String name = name(abi);
-            for (String present : presentInApk) {
-                if (present.equals(name) && !resolved.contains(name)) {
+            String name = abi == null ? "" : name(abi);
+            for (String entry : present) {
+                if (entry.equals(name) && !resolved.contains(name)) {
                     resolved.add(name);
                 }
             }

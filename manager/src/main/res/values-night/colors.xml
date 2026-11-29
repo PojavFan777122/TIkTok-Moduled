@@ -1,55 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Палитра Material 3 (тёмная тема). Тональные шаги поверхностей различимы
+  между собой, чтобы границы карточек оставались видимыми (ТЗ §21.1).
+-->
 <resources>
-    <!-- Material 3 dark color roles. Keep tonal steps distinct from one another. -->
-    <color name="moduled_primary">#B7C4FF</color>
-    <color name="moduled_on_primary">#1D2D65</color>
-    <color name="moduled_primary_container">#25408D</color>
-    <color name="moduled_on_primary_container">#DCE1FF</color>
-    <color name="moduled_primary_fixed">#DCE1FF</color>
-    <color name="moduled_primary_fixed_dim">#B7C4FF</color>
-    <color name="moduled_on_primary_fixed">#00174B</color>
-    <color name="moduled_on_primary_fixed_variant">#283C78</color>
-    <color name="moduled_inverse_primary">#3F5AA6</color>
+    <color name="moduled_primary">#C6BFFF</color>
+    <color name="moduled_on_primary">#2A1A9E</color>
+    <color name="moduled_primary_container">#4335C9</color>
+    <color name="moduled_on_primary_container">#E4DFFF</color>
+    <color name="moduled_primary_fixed">#E4DFFF</color>
+    <color name="moduled_primary_fixed_dim">#C6BFFF</color>
+    <color name="moduled_on_primary_fixed">#14006B</color>
+    <color name="moduled_on_primary_fixed_variant">#3A2BAF</color>
+    <color name="moduled_inverse_primary">#4F46E5</color>
 
-    <color name="moduled_secondary">#C3C5DD</color>
-    <color name="moduled_on_secondary">#2C2F42</color>
-    <color name="moduled_secondary_container">#434659</color>
-    <color name="moduled_on_secondary_container">#DFE1F9</color>
-    <color name="moduled_secondary_fixed">#DFE1F9</color>
-    <color name="moduled_secondary_fixed_dim">#C3C5DD</color>
-    <color name="moduled_on_secondary_fixed">#171A2C</color>
-    <color name="moduled_on_secondary_fixed_variant">#424558</color>
+    <color name="moduled_secondary">#66D7E3</color>
+    <color name="moduled_on_secondary">#00363C</color>
+    <color name="moduled_secondary_container">#004F57</color>
+    <color name="moduled_on_secondary_container">#9DF0FA</color>
+    <color name="moduled_secondary_fixed">#9DF0FA</color>
+    <color name="moduled_secondary_fixed_dim">#66D7E3</color>
+    <color name="moduled_on_secondary_fixed">#002024</color>
+    <color name="moduled_on_secondary_fixed_variant">#004F57</color>
 
-    <color name="moduled_tertiary">#E5BAD7</color>
-    <color name="moduled_on_tertiary">#44263D</color>
-    <color name="moduled_tertiary_container">#5C3C55</color>
-    <color name="moduled_on_tertiary_container">#FFD7F1</color>
-    <color name="moduled_tertiary_fixed">#FFD7F1</color>
-    <color name="moduled_tertiary_fixed_dim">#E5BAD7</color>
-    <color name="moduled_on_tertiary_fixed">#2C1228</color>
-    <color name="moduled_on_tertiary_fixed_variant">#5C3C55</color>
+    <color name="moduled_tertiary">#FFAFD8</color>
+    <color name="moduled_on_tertiary">#5C0A43</color>
+    <color name="moduled_tertiary_container">#85125F</color>
+    <color name="moduled_on_tertiary_container">#FFD8EC</color>
+    <color name="moduled_tertiary_fixed">#FFD8EC</color>
+    <color name="moduled_tertiary_fixed_dim">#FFAFD8</color>
+    <color name="moduled_on_tertiary_fixed">#3C002A</color>
+    <color name="moduled_on_tertiary_fixed_variant">#85125F</color>
 
     <color name="moduled_error">#FFB4AB</color>
     <color name="moduled_on_error">#690005</color>
     <color name="moduled_error_container">#93000A</color>
     <color name="moduled_on_error_container">#FFDAD6</color>
 
-    <color name="moduled_background">#131318</color>
-    <color name="moduled_on_background">#E4E1E9</color>
-    <color name="moduled_surface">#131318</color>
-    <color name="moduled_on_surface">#E4E1E9</color>
-    <color name="moduled_surface_dim">#131318</color>
-    <color name="moduled_surface_bright">#39393F</color>
-    <color name="moduled_surface_container_lowest">#0E0E13</color>
-    <color name="moduled_surface_container_low">#1A1B20</color>
-    <color name="moduled_surface_container">#1E1F25</color>
-    <color name="moduled_surface_container_high">#292A30</color>
-    <color name="moduled_surface_container_highest">#34343A</color>
-    <color name="moduled_surface_variant">#45464F</color>
-    <color name="moduled_on_surface_variant">#C6C5D0</color>
-    <color name="moduled_inverse_surface">#E4E1E9</color>
-    <color name="moduled_inverse_on_surface">#303038</color>
-    <color name="moduled_outline">#90909A</color>
-    <color name="moduled_outline_variant">#5E5E68</color>
+    <color name="moduled_background">#131218</color>
+    <color name="moduled_on_background">#E7E1E9</color>
+    <color name="moduled_surface">#131218</color>
+    <color name="moduled_on_surface">#E7E1E9</color>
+    <color name="moduled_surface_dim">#131218</color>
+    <color name="moduled_surface_bright">#3A383F</color>
+    <color name="moduled_surface_container_lowest">#0E0D13</color>
+    <color name="moduled_surface_container_low">#1B1A21</color>
+    <color name="moduled_surface_container">#1F1E25</color>
+    <color name="moduled_surface_container_high">#2A2830</color>
+    <color name="moduled_surface_container_highest">#35333B</color>
+    <color name="moduled_surface_variant">#48454F</color>
+    <color name="moduled_on_surface_variant">#CAC4CF</color>
+    <color name="moduled_inverse_surface">#E7E1E9</color>
+    <color name="moduled_inverse_on_surface">#322F35</color>
+    <color name="moduled_outline">#938F99</color>
+    <color name="moduled_outline_variant">#48454F</color>
     <color name="moduled_scrim">#000000</color>
 </resources>

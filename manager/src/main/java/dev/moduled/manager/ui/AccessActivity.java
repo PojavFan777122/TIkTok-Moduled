@@ -1,15 +1,22 @@
 package dev.moduled.manager.ui;
 
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import dev.moduled.core.Result;
 import dev.moduled.manager.AppExecutors;
 import dev.moduled.manager.R;
 import dev.moduled.manager.storage.ModuleRecord;
 import dev.moduled.manager.storage.ModuleStore;
+import dev.moduled.ui.Clipboard;
+import dev.moduled.ui.Md3;
+import dev.moduled.ui.Motion;
+import dev.moduled.ui.Widgets;
 import java.util.List;
 
 /**
@@ -33,137 +40,180 @@ public final class AccessActivity extends BaseScreenActivity {
     protected void onCreateScreen(Bundle savedInstanceState) {
         toolbar.setTitle(R.string.screen_access);
         column = scrollContent();
-        renderNotices();
-        renderStaticSections();
-        loadModuleCapabilities();
-        loadManifestDiff();
+        column.setPadding(dp(16), dp(4), dp(16), dp(28));
+
+        column.addView(warningCard(), Widgets.matchWidth(this, 14));
+        column.addView(hostPermissionsCard(), Widgets.matchWidth(this, 14));
+        column.addView(capabilitiesCard(), Widgets.matchWidth(this, 14));
+        column.addView(manifestDiffCard(), Widgets.matchWidth(this, 14));
     }
 
-    private void renderNotices() {
-        MaterialCardView card = surfaceCard();
-        LinearLayout content = vertical();
-        content.setPadding(dp(16), dp(14), dp(16), dp(14));
-        content.addView(noticeText(getString(R.string.access_dex_warning)));
-        TextView shizuku = noticeText(getString(R.string.access_shizuku_note));
-        LinearLayout.LayoutParams params = wrapParams();
-        params.topMargin = dp(8);
-        content.addView(shizuku, params);
-        card.addView(content);
-        column.addView(card);
+    private MaterialCardView warningCard() {
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        LinearLayout header = Widgets.row(this);
+        header.setGravity(Gravity.TOP);
+        header.addView(Widgets.iconBadge(this, R.drawable.ic_warning,
+                        com.google.android.material.R.attr.colorErrorContainer,
+                        com.google.android.material.R.attr.colorOnErrorContainer, 44),
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout labels = Widgets.column(this);
+        labels.addView(Widgets.title(this, getString(R.string.access_warning_title)));
+        TextView warning = Widgets.body(this, getString(R.string.access_dex_warning));
+        LinearLayout.LayoutParams warningParams = Widgets.matchWidth(this, 0);
+        warningParams.topMargin = dp(4);
+        labels.addView(warning, warningParams);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelParams.leftMargin = dp(14);
+        header.addView(labels, labelParams);
+        content.addView(header);
+
+        TextView shizuku = Widgets.body(this, getString(R.string.access_shizuku_note));
+        LinearLayout.LayoutParams shizukuParams = Widgets.matchWidth(this, 0);
+        shizukuParams.topMargin = dp(12);
+        content.addView(shizuku, shizukuParams);
+
+        content.addView(Widgets.label(this, getString(R.string.access_legend)),
+                Widgets.matchWidth(this, 12));
+        return card;
     }
 
-    private void renderStaticSections() {
-        LinearLayout section = section(getString(R.string.access_host_permissions_title));
-        section.addView(supportingText(getString(R.string.access_host_permissions_note)));
-        section.addView(codeText("android.permission.INTERNET — единственный permission менеджера;\n"
-                + "патч НЕ добавляет хосту новых разрешений (§7.2 PAT-09);\n"
-                + "dev.moduled.manager.permission.BRIDGE (signature) — доступ к мосту."));
+    private MaterialCardView hostPermissionsCard() {
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        content.addView(Widgets.eyebrow(this, getString(R.string.access_eyebrow_host)));
+        content.addView(Widgets.title(this, getString(R.string.access_host_permissions_title)),
+                Widgets.matchWidth(this, 4));
+        content.addView(Widgets.body(this, getString(R.string.access_host_permissions_note)),
+                Widgets.matchWidth(this, 8));
+        content.addView(Widgets.mono(this,
+                        "android.permission.INTERNET\n"
+                                + "dev.moduled.manager.permission.BRIDGE (signature)"),
+                Widgets.matchWidth(this, 10));
+        return card;
     }
 
-    private void loadModuleCapabilities() {
-        LinearLayout section = section(getString(R.string.access_capabilities_title));
-        section.addView(supportingText(getString(R.string.access_capabilities_note)));
-        LinearLayout capabilities = vertical();
-        capabilities.setTag("capabilities");
-        LinearLayout.LayoutParams listParams = wrapParams();
-        listParams.topMargin = dp(8);
-        section.addView(capabilities, listParams);
+    private MaterialCardView capabilitiesCard() {
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        content.addView(Widgets.eyebrow(this, getString(R.string.access_eyebrow_module)));
+        content.addView(Widgets.title(this, getString(R.string.access_capabilities_title)),
+                Widgets.matchWidth(this, 4));
+        content.addView(Widgets.body(this, getString(R.string.access_capabilities_note)),
+                Widgets.matchWidth(this, 8));
+
+        final LinearLayout list = Widgets.column(this);
+        content.addView(list, Widgets.matchWidth(this, 8));
+        list.addView(Widgets.progress(this), Widgets.matchWidth(this, 0));
+
         AppExecutors.get().background(() -> {
             ModuleStore store = new ModuleStore(app().modulesRoot());
             Result<List<ModuleRecord>> listed = store.list();
             AppExecutors.get().main(() -> {
-                LinearLayout target = column.findViewWithTag("capabilities");
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                list.removeAllViews();
                 if (!listed.isOk() || listed.value().isEmpty()) {
-                    target.addView(supportingText(getString(R.string.diagnostics_empty)));
+                    list.addView(Widgets.body(this, getString(R.string.access_no_modules)));
                     return;
                 }
                 for (ModuleRecord record : listed.value()) {
-                    target.addView(codeText(record.id()
-                            + " · apiVersion " + record.manifest.apiVersion
-                            + " · entrypoint " + record.manifest.entrypoint
-                            + " · targets " + record.manifest.targetPackages
-                            + " · " + (record.state.enabled
-                            ? getString(R.string.modules_state_enabled)
-                            : getString(R.string.modules_state_disabled))));
+                    list.addView(capabilityRow(record), Widgets.matchWidth(this, 6));
+                    Motion.riseIn(list.getChildAt(list.getChildCount() - 1), 40L);
                 }
             });
         });
-    }
-
-    private void loadManifestDiff() {
-        LinearLayout section = section(getString(R.string.access_manifest_diff_title));
-        section.addView(supportingText(getString(R.string.access_manifest_diff_note)));
-        LinearLayout diff = vertical();
-        diff.setTag("manifest-diff");
-        LinearLayout.LayoutParams diffParams = wrapParams();
-        diffParams.topMargin = dp(8);
-        section.addView(diff, diffParams);
-        AppExecutors.get().background(() -> {
-            String text = readLastPatchReport();
-            AppExecutors.get().main(() -> {
-                LinearLayout target = column.findViewWithTag("manifest-diff");
-                target.addView(codeText(text));
-            });
-        });
-    }
-
-    private LinearLayout section(String heading) {
-        MaterialCardView card = surfaceCard();
-        LinearLayout content = vertical();
-        content.setPadding(dp(16), dp(14), dp(16), dp(16));
-        TextView title = title(heading);
-        title.setTextAppearance(R.style.TextAppearance_Moduled_CardTitle);
-        title.setPadding(0, 0, 0, dp(4));
-        content.addView(title);
-        card.addView(content);
-        column.addView(card);
-        return content;
-    }
-
-    private MaterialCardView surfaceCard() {
-        MaterialCardView card = new MaterialCardView(this);
-        LinearLayout.LayoutParams params = wrapParams();
-        params.bottomMargin = dp(12);
-        card.setLayoutParams(params);
         return card;
     }
 
-    private TextView codeText(String text) {
-        TextView view = monoText(text);
-        LinearLayout.LayoutParams params = wrapParams();
-        params.topMargin = dp(8);
-        view.setLayoutParams(params);
-        return view;
+    private View capabilityRow(ModuleRecord record) {
+        MaterialCardView card = Widgets.softCard(this,
+                com.google.android.material.R.attr.colorSurfaceContainerHigh);
+        LinearLayout row = Widgets.row(this);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.addView(Widgets.iconBadge(this,
+                        record.state.enabled ? R.drawable.ic_check : R.drawable.ic_extension,
+                        record.state.enabled
+                                ? com.google.android.material.R.attr.colorSecondaryContainer
+                                : com.google.android.material.R.attr.colorSurfaceContainerHighest,
+                        record.state.enabled
+                                ? com.google.android.material.R.attr.colorOnSecondaryContainer
+                                : com.google.android.material.R.attr.colorOnSurfaceVariant, 36),
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout labels = Widgets.column(this);
+        labels.addView(Widgets.subtitle(this, record.manifest.name));
+        TextView details = Widgets.mono(this, record.id()
+                + " · api " + record.manifest.apiVersion
+                + " · " + getString(record.state.enabled
+                ? R.string.modules_state_enabled : R.string.modules_state_disabled));
+        details.setTextSize(10.5f);
+        details.setAlpha(0.86f);
+        labels.addView(details);
+        TextView targets = Widgets.body(this, "targets: " + record.manifest.targetPackages);
+        targets.setTextSize(10.5f);
+        labels.addView(targets);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelParams.leftMargin = dp(12);
+        row.addView(labels, labelParams);
+        card.addView(row);
+        return card;
     }
 
-    private TextView noticeText(String text) {
-        TextView view = body(text);
-        view.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
-        return view;
-    }
+    private MaterialCardView manifestDiffCard() {
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout content = Widgets.content(card);
+        content.addView(Widgets.eyebrow(this, getString(R.string.access_eyebrow_patch)));
+        content.addView(Widgets.title(this, getString(R.string.access_manifest_diff_title)),
+                Widgets.matchWidth(this, 4));
+        content.addView(Widgets.body(this, getString(R.string.access_manifest_diff_note)),
+                Widgets.matchWidth(this, 8));
 
-    private TextView supportingText(String text) {
-        TextView view = body(text);
-        view.setTextColor(themeColor(
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
-        return view;
-    }
+        final TextView diff = Widgets.mono(this, "");
+        diff.setTextSize(11f);
+        diff.setVisibility(View.GONE);
+        final LinearLayout actions = Widgets.row(this);
+        actions.setVisibility(View.GONE);
+        actions.setPadding(0, dp(10), 0, 0);
 
-    private TextView monoText(String text) {
-        TextView view = mono(text);
-        view.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
-        return view;
-    }
+        final MaterialButton toggle = Widgets.textButton(this,
+                getString(R.string.access_show_diff), null);
+        toggle.setOnClickListener(v -> {
+            boolean expand = diff.getVisibility() != View.VISIBLE;
+            Motion.toggleExpanded(diff, expand);
+            Motion.setVisibleAnimated(actions, expand);
+            toggle.setText(expand
+                    ? getString(R.string.access_hide_diff)
+                    : getString(R.string.access_show_diff));
+        });
+        content.addView(toggle, Widgets.matchWidth(this, 4));
+        content.addView(diff, Widgets.matchWidth(this, 0));
 
-    private LinearLayout vertical() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        return layout;
-    }
+        MaterialButton copy = Widgets.outlinedButton(this, getString(R.string.diagnostics_copy),
+                v -> Clipboard.copyText(this, LAST_PATCH_DIFF_FILE, diff.getText().toString()));
+        actions.addView(copy, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        content.addView(actions, Widgets.matchWidth(this, 0));
 
-    private LinearLayout.LayoutParams wrapParams() {
-        return new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        AppExecutors.get().background(() -> {
+            String text = readLastPatchReport();
+            AppExecutors.get().main(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                diff.setText(text);
+                if (getString(R.string.diagnostics_empty).contentEquals(text)) {
+                    toggle.setEnabled(false);
+                }
+            });
+        });
+        return card;
     }
 
     /** Читает diff-отчёт последнего патча; при отсутствии/ошибке — пустое состояние. */
@@ -176,7 +226,7 @@ public final class AccessActivity extends BaseScreenActivity {
             return new String(java.nio.file.Files.readAllBytes(report.toPath()),
                     java.nio.charset.StandardCharsets.UTF_8);
         } catch (java.io.IOException e) {
-            return getString(R.string.diagnostics_empty);
+            return getString(R.string.diagnostics_empty) + ": " + e.getMessage();
         }
     }
 }

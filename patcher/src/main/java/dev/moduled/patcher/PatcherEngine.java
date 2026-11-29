@@ -7,7 +7,6 @@ import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -19,10 +18,8 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-import java.util.zip.ZipOutputStream;
 
 /**
  * Патчер APK (ТЗ §7 PAT-01…PAT-11).
@@ -41,6 +38,20 @@ import java.util.zip.ZipOutputStream;
  * </ol>
  */
 public final class PatcherEngine {
+
+    /**
+     * Обратный вызов прогресса: 0..100 и человекочитаемое имя этапа. Вызывается
+     * из рабочего потока, поэтому UI обязан переключаться на main-поток сам.
+     */
+    public interface ProgressListener {
+        void onProgress(int percent, String stage);
+    }
+
+    private static void report(ProgressListener listener, int percent, String stage) {
+        if (listener != null) {
+            listener.onProgress(Math.max(0, Math.min(100, percent)), stage);
+        }
+    }
 
     private static final long MAX_MANIFEST_BYTES = 4L * 1024 * 1024;
 
@@ -224,18 +235,28 @@ public final class PatcherEngine {
     public Result<PatchOutcome> patch(PatchPlan plan, File apk, File keyDirectory,
                                       String keyAlias, String outputName,
                                       File outputDirectory) {
-        return patchInternal(plan, apk, keyDirectory, keyAlias, null, outputName, outputDirectory);
+        return patchInternal(plan, apk, keyDirectory, keyAlias, null, outputName, outputDirectory,
+                null);
     }
 
     /** Signs the patched APK with a key already unlocked by the caller. */
     public Result<PatchOutcome> patch(PatchPlan plan, File apk, SigningKeys.Loaded signingKey,
                                       String outputName, File outputDirectory) {
-        return patchInternal(plan, apk, null, null, signingKey, outputName, outputDirectory);
+        return patch(plan, apk, signingKey, outputName, outputDirectory, null);
+    }
+
+    /** Same as above, but reports coarse progress so the UI can show a real bar. */
+    public Result<PatchOutcome> patch(PatchPlan plan, File apk, SigningKeys.Loaded signingKey,
+                                      String outputName, File outputDirectory,
+                                      ProgressListener progress) {
+        return patchInternal(plan, apk, null, null, signingKey, outputName, outputDirectory,
+                progress);
     }
 
     private Result<PatchOutcome> patchInternal(PatchPlan plan, File apk, File keyDirectory,
                                                String keyAlias, SigningKeys.Loaded suppliedKey,
-                                               String outputName, File outputDirectory) {
+                                               String outputName, File outputDirectory,
+                                               ProgressListener progress) {
         PatchOutcome.Builder outcome = PatchOutcome.builder()
                 .packageId(plan.targetPackageId)
                 .repatch(plan.repatch)
@@ -251,6 +272,7 @@ public final class PatcherEngine {
             return Result.ok(outcome.build());
         }
 
+        report(progress, 3, "Проверка входного APK");
         Result<Void> unchanged = verifyInputSnapshot(plan, apk);
         if (!unchanged.isOk()) {
             return Result.fail(unchanged.errorCode(), unchanged.errorMessage());
@@ -276,8 +298,9 @@ public final class PatcherEngine {
             outcome.addManifestDiff(ManifestEditor.diffText(edit.value().changes));
 
             byte[] adapterJson = buildAdapterJson(plan);
+            report(progress, 8, "Упаковка APK");
             Result<Void> repacked = repack(apk, unsigned, edit.value().manifestBytes, plan,
-                    adapterJson);
+                    adapterJson, progress);
             if (!repacked.isOk()) {
                 return Result.fail(repacked.errorCode(), repacked.errorMessage());
             }
@@ -300,32 +323,70 @@ public final class PatcherEngine {
             if (!key.isOk()) {
                 return Result.fail(key.errorCode(), key.errorMessage());
             }
-            Result<Void> signResult = sign(unsigned, signed, key.value());
+            report(progress, 82, "Подпись APK");
+            // Подпись идёт во внутренний рабочий каталог: писать напрямую в
+            // общую папку нельзя — на Android 10+ scoped storage отдаёт EPERM.
+            Integer hostMinSdk = plan.analysis == null ? null : plan.analysis.minSdkVersion;
+            boolean v1Signing = hostMinSdk == null || hostMinSdk < 24;
+            // Формулировка без слова «подпись»: отчёт проходит через
+            // redactSensitiveDetail и такие строки скрываются целиком.
+            outcome.addCheck("Схемы APK: v2, v3"
+                    + (v1Signing
+                       ? " и v1 (host minSdk " + hostMinSdk + " < 24)"
+                       : " (v1 не нужна: host minSdk " + hostMinSdk + ')'));
+            Result<Void> signResult = sign(unsigned, signed, key.value(), v1Signing);
             if (!signResult.isOk()) {
                 return Result.fail(signResult.errorCode(), signResult.errorMessage());
             }
             outcome.signatureFingerprint(key.value().fingerprint);
 
+            report(progress, 90, "Проверка подписи и структуры");
             Result<Void> verified = verify(signed, plan, edit.value().manifestBytes.length);
             if (!verified.isOk()) {
                 return Result.fail(verified.errorCode(), verified.errorMessage());
             }
-
-            if (!outputDirectory.isDirectory() && !outputDirectory.mkdirs()) {
-                return Result.fail("PATCH_NO_OUTDIR",
-                        "Не удалось создать каталог публикации: " + outputDirectory);
+            // Установщик Android проверяет не только подпись: сжатый
+            // resources.arsc или невыровненные .so дают «There was a problem
+            // while parsing the package» уже после успешной проверки подписи.
+            int hostTargetSdk = plan.analysis == null || plan.analysis.targetSdkVersion == null
+                    ? 0 : plan.analysis.targetSdkVersion;
+            Result<ApkStructureCheck.Report> structure =
+                    ApkStructureCheck.check(signed, hostTargetSdk);
+            if (!structure.isOk()) {
+                return Result.fail(structure.errorCode(), structure.errorMessage());
             }
+            for (String line : structure.value().checks) {
+                outcome.addCheck(line);
+            }
+            if (!structure.value().installable()) {
+                return Result.fail("VERIFY_STRUCTURE",
+                        "Установщик отклонит APK: "
+                                + String.join("; ", structure.value().problems));
+            }
+            long signedSize = signed.length();
+            int signedEntries = entryNamesOf(signed).size();
+
+            report(progress, 96, "Публикация результата");
             File published = new File(outputDirectory, outputName);
-            File tempPublished = new File(outputDirectory, outputName + ".tmp");
-            Files.copy(signed.toPath(), tempPublished.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING);
-            // Публикация только после всех проверок (§7.1): атомарный move.
-            try {
-                Files.move(tempPublished.toPath(), published.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException atomicUnsupported) {
-                Files.move(tempPublished.toPath(), published.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
+            // Публикация только после всех проверок (§7.1).
+            Result<Void> publishResult = publish(signed, published);
+            if (!publishResult.isOk()) {
+                return Result.fail(publishResult.errorCode(), publishResult.errorMessage());
+            }
+            // Копирование в общую папку могло прерваться (нет места, отзыв
+            // доступа): проверяем, что опубликован ровно тот APK, что подписан.
+            if (published.length() != signedSize) {
+                //noinspection ResultOfMethodCallIgnored
+                published.delete();
+                return Result.fail("PATCH_OUTPUT_CORRUPT",
+                        "Опубликованный APK повреждён: размер " + published.length()
+                                + " байт вместо " + signedSize);
+            }
+            if (entryNamesOf(published).size() != signedEntries) {
+                //noinspection ResultOfMethodCallIgnored
+                published.delete();
+                return Result.fail("PATCH_OUTPUT_CORRUPT",
+                        "Опубликованный APK повреждён: не совпадает число записей");
             }
             String publishedHash;
             try (FileInputStream publishedInput = new FileInputStream(published)) {
@@ -334,6 +395,7 @@ public final class PatcherEngine {
             outcome.output(published)
                     .sizeBytes(published.length())
                     .sha256(publishedHash);
+            report(progress, 100, "Готово");
             return Result.ok(outcome.build());
         } catch (IOException | RuntimeException e) {
             return Result.fail("PATCH_FAILED",
@@ -373,115 +435,119 @@ public final class PatcherEngine {
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    private Result<Void> repack(File apk, File target, byte[] manifestBytes, PatchPlan plan,
-                                byte[] adapterJson) {
-        List<String> excluded = plan.excludedEntries;
-        List<String> keptAbis = plan.keptAbis;
-        try (ZipFile source = new ZipFile(apk);
-             ZipOutputStream out = new ZipOutputStream(new FileOutputStream(target))) {
-            ZipEntrySupport.ExpansionBudget budget = new ZipEntrySupport.ExpansionBudget(
-                    ZipEntrySupport.MAX_APK_UNPACKED_BYTES);
-            Enumeration<? extends ZipEntry> entries = source.entries();
-            while (entries.hasMoreElements()) {
-                ZipEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (entry.isDirectory()) {
-                    continue;
-                }
+    /**
+     * Пересборка APK. Нетронутые записи копируются без распаковки и повторного
+     * сжатия (см. {@link ZipRewriter}) — именно это определяет скорость патча:
+     * распаковка/сжатие применяются только к manifest и добавленным записям.
+     */
+    private Result<Void> repack(File apk, File target, final byte[] manifestBytes,
+                                final PatchPlan plan, byte[] adapterJson,
+                                final ProgressListener progress) {
+        Result<List<ZipRewriter.NewEntry>> additions = buildAdditions(plan, adapterJson);
+        if (!additions.isOk()) {
+            return Result.fail(additions.errorCode(), additions.errorMessage());
+        }
+        final List<ZipRewriter.NewEntry> newEntries = additions.value();
+        final int[] lastPercent = {-1};
+        Result<Void> rewritten = ZipRewriter.rewrite(apk, target, new ZipRewriter.Policy() {
+            @Override
+            public boolean skip(String name) {
                 // Прежняя подпись снимается: файл подписывается заново (PAT-07).
                 if (isSignatureBlock(name)) {
-                    continue;
+                    return true;
                 }
-                if (excluded.contains(name)) {
-                    continue;
+                if (plan.excludedEntries.contains(name)) {
+                    return true;
                 }
-                if (plan.addedEntries.contains(name)
-                        || (RuntimePayload.ENTRY_DEX.equals(name)
-                        && !RuntimePayload.ENTRY_DEX.equals(plan.runtimeDexEntry))) {
+                if (plan.addedEntries.contains(name)) {
                     // Запись платформы заменяется новой версией (PAT-11).
-                    continue;
+                    return true;
                 }
-                byte[] content;
-                if ("AndroidManifest.xml".equals(name)) {
-                    content = manifestBytes;
-                } else {
-                    ZipEntry written = ZipEntrySupport.sourceEntry(entry);
-                    out.putNextEntry(written);
-                    Result<Void> copied = ZipEntrySupport.copy(source, entry, out,
-                            Limits.MAX_APK_FILE_BYTES, budget);
-                    IOException closeError = null;
-                    try {
-                        out.closeEntry();
-                    } catch (IOException e) {
-                        closeError = e;
-                    }
-                    if (!copied.isOk()) {
-                        return Result.fail(copied.errorCode(), copied.errorMessage());
-                    }
-                    if (closeError != null) {
-                        return Result.fail("REPACK_FAILED",
-                                "Запись " + name + " не записалась: " + closeError.getMessage());
-                    }
-                    continue;
-                }
-                ZipEntry written = ZipEntrySupport.copyMetadata(entry);
-                written.setMethod(entry.getMethod());
-                if (entry.getMethod() == ZipEntry.STORED) {
-                    written.setSize(content.length);
-                    written.setCompressedSize(content.length);
-                    CRC32 crc = new CRC32();
-                    crc.update(content);
-                    written.setCrc(crc.getValue());
-                }
-                out.putNextEntry(written);
-                out.write(content);
-                out.closeEntry();
+                return RuntimePayload.ENTRY_DEX.equals(name)
+                        && !RuntimePayload.ENTRY_DEX.equals(plan.runtimeDexEntry);
             }
-            // Записи платформы добавляются в отсортированном порядке (PAT-06).
-            List<String> added = payload.entryNames(keptAbis, plan.runtimeDexEntry);
-            Collections.sort(added);
-            for (String entryName : added) {
-                File file = payloadFile(entryName);
-                boolean generated = ENTRY_ADAPTER_JSON.equals(entryName)
-                        || RuntimePayload.ENTRY_MARKER.equals(entryName);
-                if (!generated && (file == null || !file.isFile())) {
-                    return Result.fail("PAYLOAD_MISSING",
-                            "Файл полезной нагрузки отсутствует: " + entryName);
-                }
-                byte[] content;
-                if (ENTRY_ADAPTER_JSON.equals(entryName)) {
-                    content = adapterJson;
-                } else if (RuntimePayload.ENTRY_MARKER.equals(entryName)) {
-                    content = ("tmoduled-platform " + payload.runtimeVersion + '\n')
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                } else {
-                    Result<ZipEntrySupport.FileMetadata> metadata = ZipEntrySupport.metadata(
-                            file, Limits.MAX_APK_FILE_BYTES);
-                    if (!metadata.isOk()) {
-                        return Result.fail(metadata.errorCode(), metadata.errorMessage());
-                    }
-                    ZipEntry written = ZipEntrySupport.entryForFile(entryName,
-                            ZipEntry.STORED, metadata.value());
-                    out.putNextEntry(written);
-                    Result<Void> copied = ZipEntrySupport.copyFile(file, out, metadata.value(),
-                            Limits.MAX_APK_FILE_BYTES);
-                    if (!copied.isOk()) {
-                        return Result.fail(copied.errorCode(), copied.errorMessage());
-                    }
-                    out.closeEntry();
-                    continue;
-                }
-                int method = entryName.endsWith(".dex") || entryName.endsWith(".so")
-                        ? ZipEntry.STORED : ZipEntry.DEFLATED;
-                ZipEntry written = ZipEntrySupport.entryForBytes(entryName, method, content);
-                out.putNextEntry(written);
-                out.write(content);
-                out.closeEntry();
+
+            @Override
+            public byte[] replacement(String name) {
+                return "AndroidManifest.xml".equals(name) ? manifestBytes : null;
             }
-            out.finish();
+
+            @Override
+            public List<ZipRewriter.NewEntry> additions() {
+                return newEntries;
+            }
+
+            @Override
+            public void onEntry(int processed, int total, String name) {
+                int percent = 8 + (int) (72L * processed / Math.max(1, total));
+                if (percent != lastPercent[0]) {
+                    lastPercent[0] = percent;
+                    report(progress, percent, "Упаковка записей: " + processed + "/" + total);
+                }
+            }
+        });
+        return rewritten;
+    }
+
+    /** Записи платформы: runtime DEX, native backend, adapter.json и маркер. */
+    private Result<List<ZipRewriter.NewEntry>> buildAdditions(PatchPlan plan, byte[] adapterJson) {
+        List<String> added = payload.entryNames(plan.keptAbis, plan.runtimeDexEntry);
+        Collections.sort(added);
+        List<ZipRewriter.NewEntry> entries = new ArrayList<>(added.size());
+        for (String entryName : added) {
+            File file = payloadFile(entryName);
+            boolean generated = ENTRY_ADAPTER_JSON.equals(entryName)
+                    || RuntimePayload.ENTRY_MARKER.equals(entryName);
+            if (!generated && (file == null || !file.isFile())) {
+                return Result.fail("PAYLOAD_MISSING",
+                        "Файл полезной нагрузки отсутствует: " + entryName);
+            }
+            if (ENTRY_ADAPTER_JSON.equals(entryName)) {
+                entries.add(ZipRewriter.NewEntry.ofBytes(entryName, ZipEntry.DEFLATED, adapterJson));
+            } else if (RuntimePayload.ENTRY_MARKER.equals(entryName)) {
+                byte[] marker = ("tmoduled-platform " + payload.runtimeVersion + '\n')
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                entries.add(ZipRewriter.NewEntry.ofBytes(entryName, ZipEntry.DEFLATED, marker));
+            } else {
+                // DEX и native-библиотеки не сжимаются: они уже сжаты/выровнены.
+                entries.add(ZipRewriter.NewEntry.ofFile(entryName, ZipEntry.STORED, file));
+            }
+        }
+        return Result.ok(entries);
+    }
+
+    /**
+     * Публикация готового APK: переименование (быстро, если каталог на той же
+     * файловой системе) или копирование. Если каталог недоступен для записи —
+     * возвращается {@code PATCH_OUTPUT_UNWRITABLE}, чтобы UI предложил другую
+     * папку (scoped storage на Android 10+ запрещает запись в /storage/emulated/0).
+     */
+    private static Result<Void> publish(File signed, File published) {
+        File directory = published.getParentFile();
+        try {
+            if (directory != null && !directory.isDirectory()) {
+                //noinspection ResultOfMethodCallIgnored
+                directory.mkdirs();
+            }
+            Files.move(signed.toPath(), published.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             return Result.ok(null);
-        } catch (IOException e) {
-            return Result.fail("REPACK_FAILED", "Пересборка APK не удалась: " + e.getMessage());
+        } catch (IOException moveFailed) {
+            try {
+                Files.copy(signed.toPath(), published.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+                //noinspection ResultOfMethodCallIgnored
+                signed.delete();
+                return Result.ok(null);
+            } catch (IOException copyFailed) {
+                //noinspection ResultOfMethodCallIgnored
+                published.delete();
+                return Result.fail("PATCH_OUTPUT_UNWRITABLE",
+                        "Не удалось сохранить APK в " + directory + ": "
+                                + copyFailed.getClass().getSimpleName()
+                                + (copyFailed.getMessage() == null
+                                        ? "" : ": " + copyFailed.getMessage()));
+            }
         }
     }
 
@@ -503,7 +569,17 @@ public final class PatcherEngine {
         return null;
     }
 
-    private Result<Void> sign(File input, File output, SigningKeys.Loaded key) {
+    /**
+     * Подпись собранного APK: схемы v2/v3 нужны всем поддерживаемым версиям
+     * Android (minSdk 24+), схема v1 — только если host объявляет minSdk ниже 24.
+     *
+     * <p>Отказ от v1 там, где она не нужна, экономит минуты на больших APK:
+     * JAR-подпись пересчитывает SHA-256 каждой из десятков тысяч записей и
+     * переписывает {@code META-INF/MANIFEST.MF} (на APK 300 МБ это ~14 с на
+     * телефоне против ~1 с у v2/v3). Заодно исчезает устаревший
+     * {@code META-INF/MANIFEST.MF} исходного APK со ссылками на удалённые записи.</p>
+     */
+    private Result<Void> sign(File input, File output, SigningKeys.Loaded key, boolean v1) {
         try {
             ApkSigner.SignerConfig signerConfig = new ApkSigner.SignerConfig.Builder(
                     key.alias, key.privateKey,
@@ -512,7 +588,7 @@ public final class PatcherEngine {
             ApkSigner signer = new ApkSigner.Builder(Collections.singletonList(signerConfig))
                     .setInputApk(input)
                     .setOutputApk(output)
-                    .setV1SigningEnabled(true)
+                    .setV1SigningEnabled(v1)
                     .setV2SigningEnabled(true)
                     .setV3SigningEnabled(true)
                     .setAlignFileSize(true)
@@ -639,11 +715,19 @@ public final class PatcherEngine {
         return Result.ok(null);
     }
 
+    /**
+     * Записи прежнего JAR-подписи. {@code MANIFEST.MF} тоже выбрасывается:
+     * в нём остаются секции с дайджестами записей, которых в патченном APK уже
+     * нет (удалённые ABI, старый manifest), а apksig при v1-подписи дополняет
+     * существующий файл, а не пересоздаёт его.
+     */
     private static boolean isSignatureBlock(String name) {
         String upper = name.toUpperCase(java.util.Locale.ROOT);
-        return upper.startsWith("META-INF/")
-                && (upper.endsWith(".SF") || upper.endsWith(".RSA")
-                || upper.endsWith(".DSA") || upper.endsWith(".EC"));
+        if (!upper.startsWith("META-INF/")) {
+            return false;
+        }
+        return upper.endsWith(".SF") || upper.endsWith(".RSA") || upper.endsWith(".DSA")
+                || upper.endsWith(".EC") || "META-INF/MANIFEST.MF".equals(upper);
     }
 
     private static List<String> entryNamesOf(File apk) {

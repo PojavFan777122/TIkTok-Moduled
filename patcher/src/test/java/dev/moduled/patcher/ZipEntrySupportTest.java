@@ -69,9 +69,77 @@ public class ZipEntrySupportTest {
             ZipEntry entry = zip.getEntry("truncated-entry.bin");
             Result<Void> result = ZipEntrySupport.verify(zip, entry, content.length + 1L);
             assertFalse(result.isOk());
-            assertEquals("APK_ENTRY_UNREADABLE", result.errorCode());
+            // После попыток восстановления (локальный заголовок + последовательный
+            // проход) ошибка становится явной: файл действительно повреждён.
+            assertTrue(result.errorCode(),
+                    "APK_ENTRY_CORRUPT".equals(result.errorCode())
+                            || "APK_ENTRY_UNREADABLE".equals(result.errorCode()));
             assertTrue(result.errorMessage(), result.errorMessage().contains("truncated-entry.bin"));
         }
+    }
+
+    @Test
+    public void recoversEntryWhenCentralDirectoryCompressedSizeIsShort() throws Exception {
+        byte[] content = patterned(48 * 1024);
+        File zipFile = createZip("native.so", "native.zip", ZipEntry.DEFLATED, content);
+        shortCentralDirectoryCompressedSize(zipFile, 2);
+
+        try (ZipFile zip = new ZipFile(zipFile)) {
+            ZipEntry entry = zip.getEntry("native.so");
+            // ZipFile обрывает поток на объявленном размере, поэтому нужен обход.
+            Result<Void> verified = ZipEntrySupport.verify(zip, entry, content.length + 1L);
+            assertTrue(verified.errorMessage(), verified.isOk());
+            Result<byte[]> read = ZipEntrySupport.read(zip, entry, content.length + 1L);
+            assertTrue(read.errorMessage(), read.isOk());
+            assertArrayEquals(content, read.value());
+
+            ByteArrayOutputStream copiedBytes = new ByteArrayOutputStream();
+            Result<Void> copied = ZipEntrySupport.copy(zip, entry, copiedBytes,
+                    content.length + 1L);
+            assertTrue(copied.errorMessage(), copied.isOk());
+            assertArrayEquals(content, copiedBytes.toByteArray());
+        }
+    }
+
+    @Test
+    public void recoversEntryWhenLocalHeaderSizeIsShortToo() throws Exception {
+        byte[] content = patterned(40 * 1024);
+        File zipFile = createZip("lib/arm64-v8a/libfdk.so", "libfdk.zip", ZipEntry.DEFLATED, content);
+        shortCentralDirectoryCompressedSize(zipFile, 3);
+        shortLocalHeaderCompressedSize(zipFile, 3);
+
+        try (ZipFile zip = new ZipFile(zipFile)) {
+            ZipEntry entry = zip.getEntry("lib/arm64-v8a/libfdk.so");
+            Result<byte[]> read = ZipEntrySupport.read(zip, entry, content.length + 1L);
+            assertTrue(read.errorMessage(), read.isOk());
+            assertArrayEquals(content, read.value());
+        }
+    }
+
+    private byte[] patterned(int size) {
+        byte[] content = new byte[size];
+        for (int i = 0; i < size; i++) {
+            content[i] = (byte) (i * 17 + 3);
+        }
+        return content;
+    }
+
+    /** Уменьшает compressedSize записи в центральном каталоге, данные не меняются. */
+    private void shortCentralDirectoryCompressedSize(File archive, int delta) throws IOException {
+        byte[] data = Files.readAllBytes(archive.toPath());
+        int eocd = lastSignature(data, 0x06054b50);
+        int centralOffset = littleEndianInt(data, eocd + 16);
+        int current = littleEndianInt(data, centralOffset + 20);
+        putLittleEndianInt(data, centralOffset + 20, Math.max(1, current - delta));
+        Files.write(archive.toPath(), data);
+    }
+
+    /** Уменьшает compressedSize в локальном заголовке первой записи. */
+    private void shortLocalHeaderCompressedSize(File archive, int delta) throws IOException {
+        byte[] data = Files.readAllBytes(archive.toPath());
+        int current = littleEndianInt(data, 18);
+        putLittleEndianInt(data, 18, Math.max(1, current - delta));
+        Files.write(archive.toPath(), data);
     }
 
     @Test
@@ -117,12 +185,17 @@ public class ZipEntrySupportTest {
     }
 
     private File createZip(String name, int method, byte[] content) throws Exception {
-        File file = folder.newFile(name + ".zip");
+        return createZip(name, name + ".zip", method, content);
+    }
+
+    private File createZip(String entryName, String fileName, int method, byte[] content)
+            throws Exception {
+        File file = folder.newFile(fileName);
         try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(file))) {
             if (method == ZipEntry.STORED) {
-                addStored(out, name, content);
+                addStored(out, entryName, content);
             } else {
-                ZipEntry entry = new ZipEntry(name);
+                ZipEntry entry = new ZipEntry(entryName);
                 entry.setMethod(method);
                 out.putNextEntry(entry);
                 out.write(content);

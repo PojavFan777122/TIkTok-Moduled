@@ -160,4 +160,134 @@
     <string name="action_discard">Discard</string>
     <string name="state_error">Error</string>
     <string name="cd_back">Back</string>
+
+    <!-- Design system: new screen labels (§21.2) -->
+    <string name="main_patcher_supporting">Build a patched APK</string>
+    <string name="main_settings_supporting">Theme, logs and service details</string>
+    <string name="main_quick_actions">Quick actions</string>
+
+    <!-- Modules: refreshed screen -->
+    <string name="modules_action_eyebrow">Code control</string>
+    <string name="modules_action_note">A module is installed disabled and only turns on after trust confirmation.</string>
+    <string name="modules_empty_title">No modules yet</string>
+    <string name="modules_empty_action">Open the catalog</string>
+    <string name="modules_filter_all">All</string>
+    <string name="modules_filter_enabled">Enabled</string>
+    <string name="modules_filter_disabled">Disabled</string>
+    <string name="modules_count">Total: %1$d · shown: %2$d</string>
+
+    <!-- Catalog: new states and actions -->
+    <string name="catalog_search_clear">Clear search</string>
+    <string name="catalog_refreshing">Refreshing…</string>
+    <string name="catalog_refresh_done">Sources refreshed: %1$d</string>
+    <string name="catalog_refresh_failed">Sources unavailable: showing the last valid cache</string>
+    <string name="catalog_cancelled">Operation cancelled</string>
+    <string name="catalog_busy">Wait for the current operation to finish</string>
+    <string name="catalog_sources_state">Source state</string>
+    <string name="catalog_sources_summary">Sources: %1$d · HTTPS only, cache survives errors</string>
+    <string name="catalog_found">Found: %1$d of %2$d</string>
+    <string name="catalog_total">Modules in catalog: %1$d</string>
+    <string name="catalog_source_cache">%1$s — cached %2$s</string>
+    <string name="catalog_source_never">%1$s — never refreshed</string>
+    <string name="catalog_local_error">Could not read the local catalog</string>
+    <string name="catalog_default_source_name">Official TModules catalog</string>
+    <string name="catalog_choose_source">Choose a source</string>
+    <string name="catalog_installed">Installed</string>
+    <string name="catalog_not_installed">Not installed</string>
+    <string name="catalog_reinstall">Replace</string>
+    <string name="catalog_descriptor">Descriptor</string>
+    <string name="catalog_meta_multiple">%1$s · sources: %2$d</string>
+    <string name="catalog_no_sources">No sources yet. Add an HTTPS catalog source.</string>
+    <string name="catalog_add_source_note">HTTPS only. The catalog is JSON schemaVersion 1; HTML is never executed.</string>
+    <string name="catalog_source_added">Source added</string>
+    <string name="catalog_source_removed">Source removed</string>
+    <string name="catalog_remove_source">Remove source</string>
+    <string name="catalog_no_browser">No app can open this link</string>
+    <string name="catalog_empty_title">The catalog is empty</string>
+    <string name="catalog_empty_body">Refresh the catalog on demand or add your own HTTPS source. The network is used only on explicit action.</string>
+    <string name="catalog_empty_search_title">Nothing found</string>
+    <string name="catalog_empty_search_body">Try another query: search covers ID, name and description.</string>
+    <string name="catalog_clear_search">Reset query</string>
+
+    <!-- Module card: refreshed labels -->
+    <string name="card_loading">Loading the module card…</string>
+    <string name="card_details_eyebrow">Details</string>
+    <string name="card_version_label">Version</string>
+    <string name="card_version_value">%1$s (versionCode %2$d)</string>
+    <string name="card_source_label">Source</string>
+    <string name="card_trust_label">Trust</string>
+    <string name="card_size_label">Config size</string>
+    <string name="card_open_errors">Show</string>
+    <string name="card_close_errors">Hide</string>
+    <string name="action_retry">Retry</string>
+
+    <!-- Settings: refreshed labels -->
+    <string name="settings_subtitle">Theme, logs and data</string>
+    <string name="settings_version">Version 0.1.0 · apiVersion 1</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_note">Dynamic colors are available on Android 12+. The MD3 baseline palette is used otherwise.</string>
+    <string name="settings_privacy_eyebrow">Privacy</string>
+    <string name="settings_privacy_note">The level controls what reaches the logs. Passwords, keys and tokens are never written.</string>
+
+    <!-- Access: refreshed labels -->
+    <string name="access_warning_title">Protection boundary</string>
+    <string name="access_legend">Three different things: module capabilities, host permissions and the manifest patch — none replaces another.</string>
+    <string name="access_eyebrow_host">Host</string>
+    <string name="access_eyebrow_module">Modules</string>
+    <string name="access_eyebrow_patch">Patch</string>
+    <string name="access_no_modules">No modules installed</string>
+    <string name="access_show_diff">Show manifest diff</string>
+    <string name="access_hide_diff">Hide manifest diff</string>
+
+    <!-- Diagnostics: export result -->
+    <string name="diagnostics_exported">Report saved</string>
+
+    <!-- Catalog: temporary "Coming soon" placeholder (§13) -->
+    <string name="catalog_soon_subtitle">Coming soon</string>
+    <string name="catalog_soon_eyebrow">Catalog</string>
+    <string name="catalog_soon_title">Coming soon</string>
+    <string name="catalog_soon_body">The catalog screen is temporarily switched off so it cannot get in the way of testing everything else: no network and no file access happens here. Modules can be installed from a file and from the bundled set — that already works.</string>
+    <string name="catalog_soon_available">Already working</string>
+    <string name="catalog_soon_item_file">Installing a module from a file on the Modules screen</string>
+    <string name="catalog_soon_item_bundled">Bundled modules and author key verification</string>
+    <string name="catalog_soon_item_card">Module card, config editor, enabling and disabling</string>
+    <string name="catalog_soon_item_patch">Host patcher and patch reports</string>
+    <string name="catalog_soon_open_modules">Open modules</string>
+    <string name="catalog_soon_about">What the catalog will include</string>
+    <string name="catalog_soon_about_body">A static HTTPS catalog site/catalog.json (schemaVersion 1, ADR-0005): the default address is pinned, fetching happens only on an explicit tap, the cache survives a source error, module IDs are checked for uniqueness and duplicates between sources are resolved by the user.</string>
+    <string name="catalog_soon_site">The catalog website is already published on GitHub Pages (rubcut.github.io/TIkTok-Moduled). While the catalog is off, it does not affect the app.</string>
+
+    <!-- Patcher: new MD3 "action + flow" layout -->
+    <string name="patcher_fab_pick">Pick APK</string>
+    <string name="patcher_fab_patch">Patch</string>
+    <string name="patcher_progress_title">Progress</string>
+    <string name="patcher_progress_idle">Waiting for an APK</string>
+    <string name="patcher_progress_started">Starting…</string>
+    <string name="patcher_stopped_at">Stopped at %1$d%%</string>
+    <string name="patcher_log_title">Log</string>
+    <string name="patcher_log_empty">The log is empty: pick an APK with the “+” button.</string>
+    <string name="patcher_intro_eyebrow">Patcher</string>
+    <string name="patcher_intro_title">Three steps</string>
+    <string name="patcher_intro_step1">Tap “+” in the bottom-left corner and pick the host APK.</string>
+    <string name="patcher_intro_step2">After analysis a check button appears next to it and starts the patch.</string>
+    <string name="patcher_intro_step3">The result is signed and can be installed right from this screen.</string>
+    <string name="patcher_analysis_eyebrow">Analysis</string>
+    <string name="patcher_analysis_title">APK analyzed</string>
+    <string name="patcher_info_package">Package ID</string>
+    <string name="patcher_info_version">Version</string>
+    <string name="patcher_info_abi">ABI</string>
+    <string name="patcher_info_size">Size</string>
+    <string name="patcher_info_output">File</string>
+    <string name="patcher_info_sha256">SHA-256</string>
+    <string name="patcher_details_show">Show details</string>
+    <string name="patcher_details_hide">Hide details</string>
+    <string name="patcher_copy_error">Copy</string>
+    <string name="patcher_copy_path">Copy path</string>
+    <string name="patcher_install">Install</string>
+    <string name="patcher_ready_to_install">APK is ready to install</string>
+    <string name="patcher_unknown_sources">Allow TModules to install unknown apps</string>
+    <string name="patcher_installer_missing">System APK installer is unavailable — open the file manually</string>
+    <string name="patcher_payload_ready">Runtime payload is ready</string>
+
+    <string name="patcher_error_apk_corrupt">The APK is damaged: one of its entries cannot be read even sequentially. Download the file again and retry.</string>
 </resources>

@@ -2,6 +2,23 @@
 <resources>
     <string name="patcher_section_apk">APK</string>
     <string name="patcher_section_settings">Настройки</string>
+    <string name="patcher_info_installer_check">Проверка установщика</string>
+    <string name="patcher_check_passed">пройдена (%1$d условий)</string>
+    <string name="patcher_install_copying">Передача APK установщику…</string>
+    <string name="patcher_install_copying_progress">Передано в установщик: %1$d%%</string>
+    <string name="patcher_install_done">Установка запрошена</string>
+    <string name="patcher_install_failed_title">Установщик отказал</string>
+    <string name="patcher_install_failed">Установка не удалась: %1$s</string>
+    <string name="patcher_install_session_failed">Установка через сессию недоступна (%1$s), пробую системный установщик.</string>
+    <string name="patcher_install_status_unknown">код %1$d</string>
+    <string name="patcher_error_verify_structure">Готовый APK нарушает требования установщика Android (например, сжатый resources.arsc или невыровненные библиотеки). Подробности в журнале ниже.</string>
+    <string name="patcher_error_output_corrupt">Опубликованный APK повреждён при сохранении: файл не совпал с подписанным. Папка результата или свободное место недоступны.</string>
+    <string name="patcher_error_sign_failed">Не удалось подписать APK. Подробности в журнале ниже.</string>
+    <string name="patcher_error_output_unwritable">Нет доступа к папке результата — Android запретил запись. Подробности в журнале ниже.</string>
+    <string name="patcher_error_generic">Патч не завершён: подробности в журнале ниже.</string>
+    <string name="patcher_all_files_hint">APK сохраняется в папку приложения: Android не даёт писать в /storage/emulated/0 без доступа «Все файлы».</string>
+    <string name="patcher_all_files_hint_action">Разрешить</string>
+    <string name="patcher_all_files_hint_settings_missing">Настройки доступа недоступны на этом устройстве</string>
     <string name="patcher_section_signing">Подпись</string>
     <string name="patcher_settings_note">Выберите одну или несколько архитектур для сборки.</string>
     <string name="patcher_apk_format_note">Нужен один базовый APK; split APK и файлы .apks не поддерживаются.</string>

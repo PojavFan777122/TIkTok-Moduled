@@ -26,7 +26,8 @@
   KEEP/ADD/RENAME/REPLACE/REJECT), ManifestEditor (идемпотентный PAT-11),
   PatchPlan, RuntimePayload (DEX+adapter.json+marker+native),
   SigningKeys (RSA 4096 PKCS12, production запрещён — ADR-0002),
-  RepatchDetector, PatcherEngine (repack STORED+CRC → apksig v1+v2+v3 →
+  RepatchDetector, PatcherEngine (пересборка ZipRewriter: нетронутые записи
+  копируются без распаковки и повторного сжатия → apksig v1+v2+v3 →
   независимая verify → атомарный move в /storage/emulated/0/tmoduled).
 - `manager` (TModules) — хранилище модулей (staging→verify→publish, откат,
   замены/смены ключа с подтверждением), SnapshotStore (поколения,
