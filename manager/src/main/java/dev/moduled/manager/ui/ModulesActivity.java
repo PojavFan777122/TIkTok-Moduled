@@ -1,5 +1,6 @@
 package dev.moduled.manager.ui;
 
+import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.net.Uri;
@@ -447,6 +448,12 @@ public final class ModulesActivity extends BaseScreenActivity {
             return holder;
         }
 
+        /**
+         * Позиция используется сразу же, в том же кадре, только для одноразового
+         * каскада появления и не сохраняется в слушателях — поэтому подавляем
+         * предупреждение RecyclerView осознанно.
+         */
+        @SuppressLint("RecyclerView")
         @Override
         public void onBindViewHolder(@NonNull ModuleViewHolder holder, int position) {
             ModuleRecord record = items.get(position);
