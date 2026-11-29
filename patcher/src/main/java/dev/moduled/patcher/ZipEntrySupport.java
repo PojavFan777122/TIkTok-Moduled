@@ -409,6 +409,15 @@ final class ZipEntrySupport {
                 continue;
             }
             total += read;
+            long declaredSize = entry.getSize();
+            if (declaredSize >= 0 && total > declaredSize) {
+                // Поток отдал больше, чем объявлено в каталоге: размеры записи
+                // недостоверны (типичная поломка «пересобранных» APK). Это не
+                // «слишком большая запись», а повод для совместимого чтения.
+                return Result.fail("APK_ENTRY_UNREADABLE",
+                        details(entry) + ": прочитано " + total
+                                + " байт, объявлено " + declaredSize);
+            }
             if (total > limit) {
                 return Result.fail("APK_ENTRY_TOO_LARGE",
                         "Запись " + entry.getName() + " больше " + limit + " байт");
@@ -659,14 +668,15 @@ final class ZipEntrySupport {
                     continue;
                 }
                 total += read;
+                if (declared >= 0 && total > declared) {
+                    // Данные не совпадают с объявленным размером: значит, смещение
+                    // локального заголовка (или сам размер) определено неверно —
+                    // пробуем иначе, а не рапортуем о слишком большой записи.
+                    return null;
+                }
                 if (total > limit) {
                     return Result.fail("APK_ENTRY_TOO_LARGE",
                             "Запись " + entry.getName() + " больше " + limit + " байт");
-                }
-                if (declared >= 0 && total > declared) {
-                    // Данные не совпадают с объявленным размером: значит, смещение
-                    // локального заголовка определено неверно — пробуем иначе.
-                    return null;
                 }
                 Result<Void> withinBudget = budget == null
                         ? Result.ok(null) : budget.consume(read, entry);
@@ -730,12 +740,12 @@ final class ZipEntrySupport {
                         continue;
                     }
                     total += read;
+                    if (declared >= 0 && total > declared) {
+                        return null;
+                    }
                     if (total > limit) {
                         return Result.fail("APK_ENTRY_TOO_LARGE",
                                 "Запись " + entry.getName() + " больше " + limit + " байт");
-                    }
-                    if (declared >= 0 && total > declared) {
-                        return null;
                     }
                     Result<Void> withinBudget = budget == null
                             ? Result.ok(null) : budget.consume(read, entry);
