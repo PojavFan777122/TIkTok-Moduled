@@ -283,7 +283,13 @@ public final class Motion {
         }
         LayoutTransition transition = new LayoutTransition();
         transition.setDuration(MEDIUM_1);
-        transition.setInterpolator(STANDARD);
+        // LayoutTransition задаёт интерполятор отдельно для каждого типа
+        // перехода: APPEARING/DISAPPEARING и CHANGE_*.
+        TimeInterpolator easing = STANDARD;
+        transition.setInterpolator(LayoutTransition.APPEARING, easing);
+        transition.setInterpolator(LayoutTransition.DISAPPEARING, easing);
+        transition.setInterpolator(LayoutTransition.CHANGE_APPEARING, easing);
+        transition.setInterpolator(LayoutTransition.CHANGE_DISAPPEARING, easing);
         transition.setStartDelay(LayoutTransition.CHANGE_APPEARING, 0L);
         transition.setStartDelay(LayoutTransition.CHANGE_DISAPPEARING, 0L);
         transition.enableTransitionType(LayoutTransition.CHANGING);
