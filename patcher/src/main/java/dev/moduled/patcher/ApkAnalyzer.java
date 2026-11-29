@@ -89,9 +89,9 @@ public final class ApkAnalyzer {
                     continue;
                 }
                 if (!ZipEntrySupport.supported(entry)) {
-                    Result<Void> unsupported = ZipEntrySupport.verify(zip, entry,
-                            Limits.MAX_APK_FILE_BYTES);
-                    return Result.fail(unsupported.errorCode(), unsupported.errorMessage());
+                    return Result.fail("APK_UNSUPPORTED_COMPRESSION",
+                            "Запись " + name + " сжата неподдерживаемым методом "
+                                    + entry.getMethod());
                 }
                 classifyEntry(name, entry.getSize(), builder);
                 if ("AndroidManifest.xml".equals(name)) {
@@ -110,16 +110,11 @@ public final class ApkAnalyzer {
                     if (!parsed.isOk()) {
                         return Result.fail(parsed.errorCode(), parsed.errorMessage());
                     }
-                } else {
-                    // ZipFile only detects a truncated DEFLATE stream when its bytes
-                    // are consumed. Validate every source entry before showing a
-                    // patch plan; never silently copy a damaged native library.
-                    Result<Void> verified = ZipEntrySupport.verify(zip, entry,
-                            Limits.MAX_APK_FILE_BYTES, budget);
-                    if (!verified.isOk()) {
-                        return Result.fail(verified.errorCode(), verified.errorMessage());
-                    }
                 }
+                // Содержимое прочих записей здесь не распаковывается: анализ
+                // должен быть мгновенным даже на 300-МБ APK. Целостность
+                // проверяется при пересборке (ZipRewriter/ZipEntrySupport) и при
+                // подписи — повреждённая запись всё равно не попадёт в результат.
             }
         } catch (IOException | RuntimeException e) {
             return Result.fail("APK_NOT_A_ZIP", "Файл не является корректным APK/ZIP: " + e.getMessage());

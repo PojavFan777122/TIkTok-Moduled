@@ -7,7 +7,6 @@ import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -19,10 +18,8 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-import java.util.zip.ZipOutputStream;
 
 /**
  * Патчер APK (ТЗ §7 PAT-01…PAT-11).
@@ -327,6 +324,11 @@ public final class PatcherEngine {
                 return Result.fail(key.errorCode(), key.errorMessage());
             }
             report(progress, 82, "Подпись APK");
+            if (!outputDirectory.isDirectory() && !outputDirectory.mkdirs()) {
+                return Result.fail("PATCH_NO_OUTDIR",
+                        "Не удалось создать каталог публикации: " + outputDirectory);
+            }
+            signed = new File(outputDirectory, outputName + ".tmp");
             Result<Void> signResult = sign(unsigned, signed, key.value());
             if (!signResult.isOk()) {
                 return Result.fail(signResult.errorCode(), signResult.errorMessage());
@@ -340,20 +342,14 @@ public final class PatcherEngine {
             }
 
             report(progress, 96, "Публикация результата");
-            if (!outputDirectory.isDirectory() && !outputDirectory.mkdirs()) {
-                return Result.fail("PATCH_NO_OUTDIR",
-                        "Не удалось создать каталог публикации: " + outputDirectory);
-            }
             File published = new File(outputDirectory, outputName);
-            File tempPublished = new File(outputDirectory, outputName + ".tmp");
-            Files.copy(signed.toPath(), tempPublished.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING);
-            // Публикация только после всех проверок (§7.1): атомарный move.
+            // Публикация только после всех проверок (§7.1): атомарный move в том
+            // же каталоге — без повторного копирования готового 200-МБ файла.
             try {
-                Files.move(tempPublished.toPath(), published.toPath(),
+                Files.move(signed.toPath(), published.toPath(),
                         StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException atomicUnsupported) {
-                Files.move(tempPublished.toPath(), published.toPath(),
+                Files.move(signed.toPath(), published.toPath(),
                         StandardCopyOption.REPLACE_EXISTING);
             }
             String publishedHash;
@@ -403,126 +399,85 @@ public final class PatcherEngine {
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    private Result<Void> repack(File apk, File target, byte[] manifestBytes, PatchPlan plan,
-                                byte[] adapterJson, ProgressListener progress) {
-        List<String> excluded = plan.excludedEntries;
-        List<String> keptAbis = plan.keptAbis;
-        try (ZipFile source = new ZipFile(apk);
-             ZipOutputStream out = new ZipOutputStream(new FileOutputStream(target))) {
-            ZipEntrySupport.ExpansionBudget budget = new ZipEntrySupport.ExpansionBudget(
-                    ZipEntrySupport.MAX_APK_UNPACKED_BYTES);
-            Enumeration<? extends ZipEntry> entries = source.entries();
-            int totalEntries = Math.max(1, source.size());
-            int processed = 0;
-            int lastPercent = -1;
-            while (entries.hasMoreElements()) {
-                ZipEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (entry.isDirectory()) {
-                    continue;
-                }
-                // Полоса заполняется по реальному числу записей: 8..80 %.
-                processed++;
-                int percent = 8 + (int) (72L * processed / totalEntries);
-                if (percent != lastPercent) {
-                    lastPercent = percent;
-                    report(progress, percent, "Упаковка записей: " + processed + "/" + totalEntries);
-                }
+    /**
+     * Пересборка APK. Нетронутые записи копируются без распаковки и повторного
+     * сжатия (см. {@link ZipRewriter}) — именно это определяет скорость патча:
+     * распаковка/сжатие применяются только к manifest и добавленным записям.
+     */
+    private Result<Void> repack(File apk, File target, final byte[] manifestBytes,
+                                final PatchPlan plan, byte[] adapterJson,
+                                final ProgressListener progress) {
+        Result<List<ZipRewriter.NewEntry>> additions = buildAdditions(plan, adapterJson);
+        if (!additions.isOk()) {
+            return Result.fail(additions.errorCode(), additions.errorMessage());
+        }
+        final List<ZipRewriter.NewEntry> newEntries = additions.value();
+        final int[] lastPercent = {-1};
+        Result<Void> rewritten = ZipRewriter.rewrite(apk, target, new ZipRewriter.Policy() {
+            @Override
+            public boolean skip(String name) {
                 // Прежняя подпись снимается: файл подписывается заново (PAT-07).
                 if (isSignatureBlock(name)) {
-                    continue;
+                    return true;
                 }
-                if (excluded.contains(name)) {
-                    continue;
+                if (plan.excludedEntries.contains(name)) {
+                    return true;
                 }
-                if (plan.addedEntries.contains(name)
-                        || (RuntimePayload.ENTRY_DEX.equals(name)
-                        && !RuntimePayload.ENTRY_DEX.equals(plan.runtimeDexEntry))) {
+                if (plan.addedEntries.contains(name)) {
                     // Запись платформы заменяется новой версией (PAT-11).
-                    continue;
+                    return true;
                 }
-                byte[] content;
-                if ("AndroidManifest.xml".equals(name)) {
-                    content = manifestBytes;
-                } else {
-                    ZipEntry written = ZipEntrySupport.sourceEntry(entry);
-                    out.putNextEntry(written);
-                    Result<Void> copied = ZipEntrySupport.copy(source, entry, out,
-                            Limits.MAX_APK_FILE_BYTES, budget);
-                    IOException closeError = null;
-                    try {
-                        out.closeEntry();
-                    } catch (IOException e) {
-                        closeError = e;
-                    }
-                    if (!copied.isOk()) {
-                        return Result.fail(copied.errorCode(), copied.errorMessage());
-                    }
-                    if (closeError != null) {
-                        return Result.fail("REPACK_FAILED",
-                                "Запись " + name + " не записалась: " + closeError.getMessage());
-                    }
-                    continue;
-                }
-                ZipEntry written = ZipEntrySupport.copyMetadata(entry);
-                written.setMethod(entry.getMethod());
-                if (entry.getMethod() == ZipEntry.STORED) {
-                    written.setSize(content.length);
-                    written.setCompressedSize(content.length);
-                    CRC32 crc = new CRC32();
-                    crc.update(content);
-                    written.setCrc(crc.getValue());
-                }
-                out.putNextEntry(written);
-                out.write(content);
-                out.closeEntry();
+                return RuntimePayload.ENTRY_DEX.equals(name)
+                        && !RuntimePayload.ENTRY_DEX.equals(plan.runtimeDexEntry);
             }
-            // Записи платформы добавляются в отсортированном порядке (PAT-06).
-            List<String> added = payload.entryNames(keptAbis, plan.runtimeDexEntry);
-            Collections.sort(added);
-            for (String entryName : added) {
-                File file = payloadFile(entryName);
-                boolean generated = ENTRY_ADAPTER_JSON.equals(entryName)
-                        || RuntimePayload.ENTRY_MARKER.equals(entryName);
-                if (!generated && (file == null || !file.isFile())) {
-                    return Result.fail("PAYLOAD_MISSING",
-                            "Файл полезной нагрузки отсутствует: " + entryName);
-                }
-                byte[] content;
-                if (ENTRY_ADAPTER_JSON.equals(entryName)) {
-                    content = adapterJson;
-                } else if (RuntimePayload.ENTRY_MARKER.equals(entryName)) {
-                    content = ("tmoduled-platform " + payload.runtimeVersion + '\n')
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                } else {
-                    Result<ZipEntrySupport.FileMetadata> metadata = ZipEntrySupport.metadata(
-                            file, Limits.MAX_APK_FILE_BYTES);
-                    if (!metadata.isOk()) {
-                        return Result.fail(metadata.errorCode(), metadata.errorMessage());
-                    }
-                    ZipEntry written = ZipEntrySupport.entryForFile(entryName,
-                            ZipEntry.STORED, metadata.value());
-                    out.putNextEntry(written);
-                    Result<Void> copied = ZipEntrySupport.copyFile(file, out, metadata.value(),
-                            Limits.MAX_APK_FILE_BYTES);
-                    if (!copied.isOk()) {
-                        return Result.fail(copied.errorCode(), copied.errorMessage());
-                    }
-                    out.closeEntry();
-                    continue;
-                }
-                int method = entryName.endsWith(".dex") || entryName.endsWith(".so")
-                        ? ZipEntry.STORED : ZipEntry.DEFLATED;
-                ZipEntry written = ZipEntrySupport.entryForBytes(entryName, method, content);
-                out.putNextEntry(written);
-                out.write(content);
-                out.closeEntry();
+
+            @Override
+            public byte[] replacement(String name) {
+                return "AndroidManifest.xml".equals(name) ? manifestBytes : null;
             }
-            out.finish();
-            return Result.ok(null);
-        } catch (IOException e) {
-            return Result.fail("REPACK_FAILED", "Пересборка APK не удалась: " + e.getMessage());
+
+            @Override
+            public List<ZipRewriter.NewEntry> additions() {
+                return newEntries;
+            }
+
+            @Override
+            public void onEntry(int processed, int total, String name) {
+                int percent = 8 + (int) (72L * processed / Math.max(1, total));
+                if (percent != lastPercent[0]) {
+                    lastPercent[0] = percent;
+                    report(progress, percent, "Упаковка записей: " + processed + "/" + total);
+                }
+            }
+        });
+        return rewritten;
+    }
+
+    /** Записи платформы: runtime DEX, native backend, adapter.json и маркер. */
+    private Result<List<ZipRewriter.NewEntry>> buildAdditions(PatchPlan plan, byte[] adapterJson) {
+        List<String> added = payload.entryNames(plan.keptAbis, plan.runtimeDexEntry);
+        Collections.sort(added);
+        List<ZipRewriter.NewEntry> entries = new ArrayList<>(added.size());
+        for (String entryName : added) {
+            File file = payloadFile(entryName);
+            boolean generated = ENTRY_ADAPTER_JSON.equals(entryName)
+                    || RuntimePayload.ENTRY_MARKER.equals(entryName);
+            if (!generated && (file == null || !file.isFile())) {
+                return Result.fail("PAYLOAD_MISSING",
+                        "Файл полезной нагрузки отсутствует: " + entryName);
+            }
+            if (ENTRY_ADAPTER_JSON.equals(entryName)) {
+                entries.add(ZipRewriter.NewEntry.ofBytes(entryName, ZipEntry.DEFLATED, adapterJson));
+            } else if (RuntimePayload.ENTRY_MARKER.equals(entryName)) {
+                byte[] marker = ("tmoduled-platform " + payload.runtimeVersion + '\n')
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                entries.add(ZipRewriter.NewEntry.ofBytes(entryName, ZipEntry.DEFLATED, marker));
+            } else {
+                // DEX и native-библиотеки не сжимаются: они уже сжаты/выровнены.
+                entries.add(ZipRewriter.NewEntry.ofFile(entryName, ZipEntry.STORED, file));
+            }
         }
+        return Result.ok(entries);
     }
 
     /**
