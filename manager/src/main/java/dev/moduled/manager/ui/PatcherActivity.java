@@ -470,6 +470,14 @@ public final class PatcherActivity extends BaseScreenActivity {
         content.addView(Widgets.keyValue(this, getString(R.string.patcher_info_sha256),
                         Formatters.groupedHash(outcome.sha256)),
                 Widgets.matchWidth(this, 0));
+        if (!outcome.checks.isEmpty()) {
+            // Итог проверки по требованиям установщика Android: сжатый
+            // resources.arsc или невыровненные .so дают ошибку разбора пакета.
+            content.addView(Widgets.keyValue(this,
+                            getString(R.string.patcher_info_installer_check),
+                            getString(R.string.patcher_check_passed, outcome.checks.size())),
+                    Widgets.matchWidth(this, 0));
+        }
 
         LinearLayout actions = Widgets.row(this);
         MaterialButton install = Widgets.filledButton(this,
@@ -941,6 +949,9 @@ public final class PatcherActivity extends BaseScreenActivity {
                 updateProgress(100, "Готово");
                 appendLog("Готовый APK: " + outcome.output);
                 appendLog("SHA-256: " + outcome.sha256);
+                for (String check : outcome.checks) {
+                    appendLog("Проверка: " + check);
+                }
                 showSuccessCard(outcome);
                 snack(getString(R.string.patcher_ready_to_install));
                 offerBundledRegionModule();
@@ -981,6 +992,12 @@ public final class PatcherActivity extends BaseScreenActivity {
         }
         if ("SIGN_FAILED".equals(code)) {
             return getString(R.string.patcher_error_sign_failed);
+        }
+        if ("VERIFY_STRUCTURE".equals(code)) {
+            return getString(R.string.patcher_error_verify_structure);
+        }
+        if ("PATCH_OUTPUT_CORRUPT".equals(code)) {
+            return getString(R.string.patcher_error_output_corrupt);
         }
         if ("PATCH_OUTPUT_UNWRITABLE".equals(code)
                 || "PATCH_NO_OUTDIR".equals(code)) {

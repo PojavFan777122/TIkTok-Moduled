@@ -326,7 +326,15 @@ public final class PatcherEngine {
             report(progress, 82, "Подпись APK");
             // Подпись идёт во внутренний рабочий каталог: писать напрямую в
             // общую папку нельзя — на Android 10+ scoped storage отдаёт EPERM.
-            Result<Void> signResult = sign(unsigned, signed, key.value());
+            Integer hostMinSdk = plan.analysis == null ? null : plan.analysis.minSdkVersion;
+            boolean v1Signing = hostMinSdk == null || hostMinSdk < 24;
+            // Формулировка без слова «подпись»: отчёт проходит через
+            // redactSensitiveDetail и такие строки скрываются целиком.
+            outcome.addCheck("Схемы APK: v2, v3"
+                    + (v1Signing
+                       ? " и v1 (host minSdk " + hostMinSdk + " < 24)"
+                       : " (v1 не нужна: host minSdk " + hostMinSdk + ')'));
+            Result<Void> signResult = sign(unsigned, signed, key.value(), v1Signing);
             if (!signResult.isOk()) {
                 return Result.fail(signResult.errorCode(), signResult.errorMessage());
             }
@@ -337,6 +345,26 @@ public final class PatcherEngine {
             if (!verified.isOk()) {
                 return Result.fail(verified.errorCode(), verified.errorMessage());
             }
+            // Установщик Android проверяет не только подпись: сжатый
+            // resources.arsc или невыровненные .so дают «There was a problem
+            // while parsing the package» уже после успешной проверки подписи.
+            int hostTargetSdk = plan.analysis == null || plan.analysis.targetSdkVersion == null
+                    ? 0 : plan.analysis.targetSdkVersion;
+            Result<ApkStructureCheck.Report> structure =
+                    ApkStructureCheck.check(signed, hostTargetSdk);
+            if (!structure.isOk()) {
+                return Result.fail(structure.errorCode(), structure.errorMessage());
+            }
+            for (String line : structure.value().checks) {
+                outcome.addCheck(line);
+            }
+            if (!structure.value().installable()) {
+                return Result.fail("VERIFY_STRUCTURE",
+                        "Установщик отклонит APK: "
+                                + String.join("; ", structure.value().problems));
+            }
+            long signedSize = signed.length();
+            int signedEntries = entryNamesOf(signed).size();
 
             report(progress, 96, "Публикация результата");
             File published = new File(outputDirectory, outputName);
@@ -344,6 +372,21 @@ public final class PatcherEngine {
             Result<Void> publishResult = publish(signed, published);
             if (!publishResult.isOk()) {
                 return Result.fail(publishResult.errorCode(), publishResult.errorMessage());
+            }
+            // Копирование в общую папку могло прерваться (нет места, отзыв
+            // доступа): проверяем, что опубликован ровно тот APK, что подписан.
+            if (published.length() != signedSize) {
+                //noinspection ResultOfMethodCallIgnored
+                published.delete();
+                return Result.fail("PATCH_OUTPUT_CORRUPT",
+                        "Опубликованный APK повреждён: размер " + published.length()
+                                + " байт вместо " + signedSize);
+            }
+            if (entryNamesOf(published).size() != signedEntries) {
+                //noinspection ResultOfMethodCallIgnored
+                published.delete();
+                return Result.fail("PATCH_OUTPUT_CORRUPT",
+                        "Опубликованный APK повреждён: не совпадает число записей");
             }
             String publishedHash;
             try (FileInputStream publishedInput = new FileInputStream(published)) {
@@ -526,7 +569,17 @@ public final class PatcherEngine {
         return null;
     }
 
-    private Result<Void> sign(File input, File output, SigningKeys.Loaded key) {
+    /**
+     * Подпись собранного APK: схемы v2/v3 нужны всем поддерживаемым версиям
+     * Android (minSdk 24+), схема v1 — только если host объявляет minSdk ниже 24.
+     *
+     * <p>Отказ от v1 там, где она не нужна, экономит минуты на больших APK:
+     * JAR-подпись пересчитывает SHA-256 каждой из десятков тысяч записей и
+     * переписывает {@code META-INF/MANIFEST.MF} (на APK 300 МБ это ~14 с на
+     * телефоне против ~1 с у v2/v3). Заодно исчезает устаревший
+     * {@code META-INF/MANIFEST.MF} исходного APK со ссылками на удалённые записи.</p>
+     */
+    private Result<Void> sign(File input, File output, SigningKeys.Loaded key, boolean v1) {
         try {
             ApkSigner.SignerConfig signerConfig = new ApkSigner.SignerConfig.Builder(
                     key.alias, key.privateKey,
@@ -535,7 +588,7 @@ public final class PatcherEngine {
             ApkSigner signer = new ApkSigner.Builder(Collections.singletonList(signerConfig))
                     .setInputApk(input)
                     .setOutputApk(output)
-                    .setV1SigningEnabled(true)
+                    .setV1SigningEnabled(v1)
                     .setV2SigningEnabled(true)
                     .setV3SigningEnabled(true)
                     .setAlignFileSize(true)
@@ -662,11 +715,19 @@ public final class PatcherEngine {
         return Result.ok(null);
     }
 
+    /**
+     * Записи прежнего JAR-подписи. {@code MANIFEST.MF} тоже выбрасывается:
+     * в нём остаются секции с дайджестами записей, которых в патченном APK уже
+     * нет (удалённые ABI, старый manifest), а apksig при v1-подписи дополняет
+     * существующий файл, а не пересоздаёт его.
+     */
     private static boolean isSignatureBlock(String name) {
         String upper = name.toUpperCase(java.util.Locale.ROOT);
-        return upper.startsWith("META-INF/")
-                && (upper.endsWith(".SF") || upper.endsWith(".RSA")
-                || upper.endsWith(".DSA") || upper.endsWith(".EC"));
+        if (!upper.startsWith("META-INF/")) {
+            return false;
+        }
+        return upper.endsWith(".SF") || upper.endsWith(".RSA") || upper.endsWith(".DSA")
+                || upper.endsWith(".EC") || "META-INF/MANIFEST.MF".equals(upper);
     }
 
     private static List<String> entryNamesOf(File apk) {

@@ -2,6 +2,10 @@
 <resources>
     <string name="patcher_section_apk">APK</string>
     <string name="patcher_section_settings">Settings</string>
+    <string name="patcher_info_installer_check">Installer checks</string>
+    <string name="patcher_check_passed">passed (%1$d checks)</string>
+    <string name="patcher_error_verify_structure">The patched APK breaks Android installer rules (for example, a compressed resources.arsc or unaligned native libraries). See the log below.</string>
+    <string name="patcher_error_output_corrupt">The published APK was damaged while saving: the file no longer matches the signed one. Check the output folder and free space.</string>
     <string name="patcher_error_sign_failed">Could not sign the APK. See the log below for details.</string>
     <string name="patcher_error_output_unwritable">The output folder is not writable — Android denied access. See the log below.</string>
     <string name="patcher_error_generic">The patch did not finish: see the log below.</string>

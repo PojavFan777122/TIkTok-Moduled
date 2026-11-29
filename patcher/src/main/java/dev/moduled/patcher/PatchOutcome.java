@@ -19,6 +19,8 @@ public final class PatchOutcome {
     public final List<String> excludedAbis;
     public final List<String> warnings;
     public final List<String> blockers;
+    /** Факты о готовом APK: схемы подписи, структура архива, выравнивание. */
+    public final List<String> checks;
 
     private PatchOutcome(Builder builder) {
         this.output = builder.output;
@@ -32,6 +34,7 @@ public final class PatchOutcome {
         this.excludedAbis = Collections.unmodifiableList(new ArrayList<>(builder.excludedAbis));
         this.warnings = Collections.unmodifiableList(new ArrayList<>(builder.warnings));
         this.blockers = Collections.unmodifiableList(new ArrayList<>(builder.blockers));
+        this.checks = Collections.unmodifiableList(new ArrayList<>(builder.checks));
     }
 
     public boolean succeeded() {
@@ -63,6 +66,12 @@ public final class PatchOutcome {
         for (String line : manifestDiff) {
             sb.append(line).append('\n');
         }
+        if (!checks.isEmpty()) {
+            sb.append("=== Проверка готового APK ===\n");
+            for (String check : checks) {
+                sb.append("- ").append(check).append('\n');
+            }
+        }
         for (String warning : warnings) {
             sb.append("ПРЕДУПРЕЖДЕНИЕ: ").append(warning).append('\n');
         }
@@ -84,6 +93,7 @@ public final class PatchOutcome {
         private final List<String> excludedAbis = new ArrayList<>();
         private final List<String> warnings = new ArrayList<>();
         private final List<String> blockers = new ArrayList<>();
+        private final List<String> checks = new ArrayList<>();
 
         public Builder output(File value) { this.output = value; return this; }
         public Builder sha256(String value) { this.sha256 = value; return this; }
@@ -96,6 +106,7 @@ public final class PatchOutcome {
         public Builder addExcludedAbi(String value) { this.excludedAbis.add(value); return this; }
         public Builder warn(String value) { this.warnings.add(value); return this; }
         public Builder block(String value) { this.blockers.add(value); return this; }
+        public Builder addCheck(String value) { this.checks.add(value); return this; }
 
         public PatchOutcome build() {
             return new PatchOutcome(this);

@@ -2,6 +2,10 @@
 <resources>
     <string name="patcher_section_apk">APK</string>
     <string name="patcher_section_settings">Настройки</string>
+    <string name="patcher_info_installer_check">Проверка установщика</string>
+    <string name="patcher_check_passed">пройдена (%1$d условий)</string>
+    <string name="patcher_error_verify_structure">Готовый APK нарушает требования установщика Android (например, сжатый resources.arsc или невыровненные библиотеки). Подробности в журнале ниже.</string>
+    <string name="patcher_error_output_corrupt">Опубликованный APK повреждён при сохранении: файл не совпал с подписанным. Папка результата или свободное место недоступны.</string>
     <string name="patcher_error_sign_failed">Не удалось подписать APK. Подробности в журнале ниже.</string>
     <string name="patcher_error_output_unwritable">Нет доступа к папке результата — Android запретил запись. Подробности в журнале ниже.</string>
     <string name="patcher_error_generic">Патч не завершён: подробности в журнале ниже.</string>

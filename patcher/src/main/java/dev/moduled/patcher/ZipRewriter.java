@@ -47,6 +47,18 @@ public final class ZipRewriter {
     private static final int FLAG_DESCRIPTOR = 0x0008;
     private static final int FLAG_ENCRYPTED = 0x0001;
 
+    /**
+     * Android-поле «выравнивание данных» в extra локального заголовка
+     * (APK alignment field, ID 0xD935). Без него apksig/apksigner не знает
+     * требуемое выравнивание: несжатый {@code resources.arsc} и {@code .so}
+     * оказываются не выровненными, и установщик Android отказывается разбирать
+     * пакет («There was a problem while parsing the package»).
+     */
+    private static final int ALIGNMENT_EXTRA_ID = 0xd935;
+    private static final int ALIGNMENT_EXTRA_MIN_SIZE = 6;
+    private static final int ALIGNMENT_UNCOMPRESSED = 4;
+    private static final int ALIGNMENT_NATIVE_LIBRARY = 16384;
+
     private static final int BUFFER_SIZE = 64 * 1024;
     private static final int EOCD_MIN_SIZE = 22;
     private static final int EOCD_SCAN = 64 * 1024;
@@ -74,6 +86,66 @@ public final class ZipRewriter {
 
         public static NewEntry ofFile(String name, int method, File file) {
             return new NewEntry(name, method, null, file);
+        }
+    }
+
+    /**
+     * Разметка записи готового APK: где лежат данные и как они сжаты.
+     * Нужна проверке структуры ({@link ApkStructureCheck}): выравнивание
+     * {@code resources.arsc} и native-библиотек задаётся именно смещением
+     * данных относительно начала файла.
+     */
+    public static final class EntryLayout {
+        public final String name;
+        public final int method;
+        public final long compressedSize;
+        public final long uncompressedSize;
+        public final long localOffset;
+        public final long dataOffset;
+        public final int flags;
+
+        EntryLayout(String name, int method, long compressedSize, long uncompressedSize,
+                    long localOffset, long dataOffset, int flags) {
+            this.name = name;
+            this.method = method;
+            this.compressedSize = compressedSize;
+            this.uncompressedSize = uncompressedSize;
+            this.localOffset = localOffset;
+            this.dataOffset = dataOffset;
+            this.flags = flags;
+        }
+
+        public boolean isStored() {
+            return method == ZipEntry.STORED;
+        }
+    }
+
+    /** Читает центральный каталог и локальные заголовки без распаковки данных. */
+    public static Result<List<EntryLayout>> inspect(File apk) {
+        if (apk == null || !apk.isFile()) {
+            return Result.fail("REPACK_FAILED", "APK не найден: " + apk);
+        }
+        try (RandomAccessFile input = new RandomAccessFile(apk, "r")) {
+            long length = input.length();
+            long eocd = findEndOfCentralDirectory(input, length);
+            long centralOffset = readInt(input, eocd + 16) & 0xffffffffL;
+            long centralSize = readInt(input, eocd + 12) & 0xffffffffL;
+            int count = readShort(input, eocd + 10) & 0xffff;
+            if (centralOffset <= 0 || centralOffset + centralSize > length) {
+                return Result.fail("REPACK_FAILED",
+                        "Центральный каталог APK выходит за границы файла");
+            }
+            List<Record> records = readCentralDirectory(input, centralOffset, centralSize, count);
+            List<EntryLayout> layouts = new ArrayList<>(records.size());
+            for (Record record : records) {
+                layouts.add(new EntryLayout(record.name(), record.method, record.csize,
+                        record.usize, record.localOffset,
+                        record.broken ? -1L : record.dataOffset, record.flags));
+            }
+            return Result.ok(layouts);
+        } catch (IOException e) {
+            return Result.fail("REPACK_FAILED",
+                    "Чтение структуры APK не удалось: " + e.getMessage());
         }
     }
 
@@ -182,7 +254,10 @@ public final class ZipRewriter {
         long csize;
         long usize;
         byte[] name;
+        /** Extra центрального каталога (копируется из источника). */
         byte[] extra = new byte[0];
+        /** Extra локального заголовка: только поле выравнивания. */
+        byte[] localExtra = new byte[0];
         byte[] comment = new byte[0];
         int internalAttrs;
         long externalAttrs;
@@ -401,8 +476,43 @@ public final class ZipRewriter {
 
     // --- структура ZIP -------------------------------------------------------
 
+    /**
+     * Выравнивание данных несжатой записи: {@code .so} — на страницу памяти,
+     * остальное (в первую очередь {@code resources.arsc}) — на 4 байта.
+     * Сжатые записи не выравниваются.
+     */
+    private static int alignmentFor(String name, int method) {
+        if (method != ZipEntry.STORED) {
+            return 1;
+        }
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".so")) {
+            return ALIGNMENT_NATIVE_LIBRARY;
+        }
+        return ALIGNMENT_UNCOMPRESSED;
+    }
+
+    /**
+     * Поле extra, выравнивающее начало данных записи на {@code alignment}.
+     * Формат: ID 0xD935, размер (2 + padding), uint16 alignment, padding нулями.
+     */
+    private static byte[] alignmentExtra(long headerOffset, int nameLength, int alignment) {
+        if (alignment <= 1) {
+            return new byte[0];
+        }
+        long dataStartWithoutExtra = headerOffset + 30L + nameLength + ALIGNMENT_EXTRA_MIN_SIZE;
+        int padding = (int) ((alignment - (dataStartWithoutExtra % alignment)) % alignment);
+        byte[] extra = new byte[ALIGNMENT_EXTRA_MIN_SIZE + padding];
+        putShort(extra, 0, ALIGNMENT_EXTRA_ID);
+        putShort(extra, 2, 2 + padding);
+        putShort(extra, 4, alignment);
+        return extra;
+    }
+
     private static void writeLocalHeader(CountingOutputStream out, Written written)
             throws IOException {
+        written.localExtra = alignmentExtra(out.position(), written.name.length,
+                alignmentFor(new String(written.name, StandardCharsets.UTF_8), written.method));
         byte[] header = new byte[30];
         putInt(header, 0, LOCAL_SIG);
         putShort(header, 4, written.versionNeeded);
@@ -414,10 +524,10 @@ public final class ZipRewriter {
         putInt(header, 18, (int) written.csize);
         putInt(header, 22, (int) written.usize);
         putShort(header, 26, written.name.length);
-        putShort(header, 28, written.extra.length);
+        putShort(header, 28, written.localExtra.length);
         out.write(header);
         out.write(written.name);
-        out.write(written.extra);
+        out.write(written.localExtra);
     }
 
     private static void writeDataDescriptor(CountingOutputStream out, Written written)
