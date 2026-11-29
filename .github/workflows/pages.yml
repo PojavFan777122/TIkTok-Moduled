@@ -1,41 +1,66 @@
-name: Pages
+name: Build and publish module store
 
 on:
   push:
-    branches: ["main"]
-    paths: ["site/**", ".github/workflows/pages.yml", ".github/scripts/validate-catalog.py"]
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
 
 permissions:
   contents: read
   pages: write
-  id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Validate catalog.json
-        run: python3 .github/scripts/validate-catalog.py site/catalog.json
-
-      - name: Setup Pages
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test catalog builder
+        run: npm test
+      - name: Read plugin repositories and build catalog
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repos=$(node -e "const c=require('./site/data/repositories.json');console.log((c.repositories||[]).length)")
+          if [ "$repos" -gt 0 ]; then
+            node scripts/build-catalog.mjs
+          else
+            echo "No repositories configured; keeping existing catalog.json"
+          fi
+      - name: Configure Pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
-
-      - name: Upload site
+        with:
+          enablement: true
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

@@ -1,945 +1,291 @@
-<!DOCTYPE html>
-<html lang="ru">
+<!doctype html>
+<html lang="ru" data-theme="light">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#4F46E5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#131218" media="(prefers-color-scheme: dark)">
-<title>TModules — каталог модулей</title>
-<meta name="description" content="Статический каталог модулей TModules. Обновление в приложении — только по явному запросу пользователя.">
-<!--
-  Каталог на GitHub Pages (ТЗ §13.1, ADR-0005).
-  Оформление повторяет Material 3 палитру приложения: indigo seed #4F46E5,
-  поверхности surface / surface-container-*, радиусы 28/20/16 dp, движение
-  M3 (emphasized decelerate). Внешних ресурсов нет: только inline CSS/SVG,
-  поэтому страница работает и без сети к CDN.
--->
-<style>
-  :root {
-    color-scheme: light;
-    --primary: #4F46E5;
-    --on-primary: #FFFFFF;
-    --primary-container: #E3E0FF;
-    --on-primary-container: #170468;
-    --secondary: #00707A;
-    --secondary-container: #9CF0FA;
-    --on-secondary-container: #002023;
-    --tertiary: #A4257A;
-    --tertiary-container: #FFD8EC;
-    --on-tertiary-container: #3B0029;
-    --error: #BA1A1A;
-    --error-container: #FFDAD6;
-    --on-error-container: #410002;
-    --surface: #FDF8FF;
-    --surface-container-lowest: #FFFFFF;
-    --surface-container-low: #F7F2FA;
-    --surface-container: #F1ECF4;
-    --surface-container-high: #EBE6EE;
-    --surface-container-highest: #E5E0E9;
-    --on-surface: #1C1B21;
-    --on-surface-variant: #47464F;
-    --outline: #787680;
-    --outline-variant: #C8C5D0;
-    --inverse-surface: #313036;
-    --inverse-on-surface: #F3EFF7;
-    --shadow: rgba(28, 27, 33, 0.16);
-
-    --radius-xs: 4px;
-    --radius-s: 8px;
-    --radius-m: 12px;
-    --radius-l: 16px;
-    --radius-xl: 28px;
-    --radius-full: 999px;
-
-    --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
-    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-    --dur-short: 150ms;
-    --dur-medium: 300ms;
-    --dur-long: 450ms;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      color-scheme: dark;
-      --primary: #C6BFFF;
-      --on-primary: #2A1A80;
-      --primary-container: #2B2C63;
-      --on-primary-container: #E4DFFF;
-      --secondary: #66D7E3;
-      --secondary-container: #004F56;
-      --on-secondary-container: #9CF0FA;
-      --tertiary: #FFAFD8;
-      --tertiary-container: #7C1459;
-      --on-tertiary-container: #FFD8EC;
-      --error: #FFB4AB;
-      --error-container: #93000A;
-      --on-error-container: #FFDAD6;
-      --surface: #131218;
-      --surface-container-lowest: #0E0D13;
-      --surface-container-low: #1B1A20;
-      --surface-container: #1F1E24;
-      --surface-container-high: #2A282F;
-      --surface-container-highest: #35333A;
-      --on-surface: #E7E1E9;
-      --on-surface-variant: #C8C5D0;
-      --outline: #928F99;
-      --outline-variant: #47464F;
-      --inverse-surface: #E7E1E9;
-      --inverse-on-surface: #313036;
-      --shadow: rgba(0, 0, 0, 0.5);
-    }
-  }
-
-  * { box-sizing: border-box; }
-
-  html { scroll-behavior: smooth; }
-
-  body {
-    margin: 0;
-    min-height: 100vh;
-    font-family: "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
-    background: var(--surface);
-    color: var(--on-surface);
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
-    overflow-x: hidden;
-  }
-
-  body::before {
-    /* Мягкое цветное свечение в духе M3 «surface tint». */
-    content: "";
-    position: fixed;
-    inset: -30% -10% auto -10%;
-    height: 70vh;
-    background:
-      radial-gradient(50% 60% at 20% 10%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%),
-      radial-gradient(45% 55% at 85% 0%, color-mix(in srgb, var(--tertiary) 16%, transparent), transparent 72%);
-    pointer-events: none;
-    z-index: 0;
-    opacity: 0.9;
-  }
-
-  a { color: var(--primary); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-
-  :focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--primary) 70%, transparent);
-    outline-offset: 2px;
-    border-radius: var(--radius-s);
-  }
-
-  .wrap { position: relative; z-index: 1; width: min(880px, 100%); margin: 0 auto; padding: 0 16px 64px; }
-
-  /* --- Top app bar ------------------------------------------------------- */
-  .appbar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
-    background: color-mix(in srgb, var(--surface) 82%, transparent);
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
-    border-bottom: 1px solid transparent;
-    transition: border-color var(--dur-medium) var(--ease-standard),
-                background var(--dur-medium) var(--ease-standard),
-                box-shadow var(--dur-medium) var(--ease-standard);
-  }
-  .appbar.scrolled {
-    border-bottom-color: var(--outline-variant);
-    box-shadow: 0 1px 3px var(--shadow);
-  }
-  .brand {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-m);
-    background: linear-gradient(135deg, var(--primary), var(--tertiary));
-    color: #fff;
-    font-weight: 700;
-    font-size: 15px;
-    letter-spacing: 0.5px;
-    flex: none;
-  }
-  .appbar-titles { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
-  .appbar-title { font-size: 18px; font-weight: 600; letter-spacing: 0.1px; }
-  .appbar-sub { font-size: 12px; color: var(--on-surface-variant); }
-
-  .icon-button {
-    margin-left: auto;
-    display: inline-grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: 0;
-    border-radius: var(--radius-full);
-    background: transparent;
-    color: var(--on-surface-variant);
-    cursor: pointer;
-    transition: background var(--dur-short) linear, transform var(--dur-short) var(--ease-standard);
-  }
-  .icon-button:hover { background: var(--surface-container-high); }
-  .icon-button:active { transform: scale(0.94); }
-  .icon-button svg { width: 22px; height: 22px; fill: currentColor; }
-
-  /* --- Hero -------------------------------------------------------------- */
-  .hero {
-    position: relative;
-    overflow: hidden;
-    margin: 20px 0 16px;
-    padding: 28px 24px;
-    border-radius: var(--radius-xl);
-    background:
-      linear-gradient(140deg,
-        color-mix(in srgb, var(--primary-container) 92%, transparent),
-        color-mix(in srgb, var(--tertiary-container) 70%, var(--surface-container-low)));
-    border: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent);
-    animation: rise var(--dur-long) var(--ease-emphasized) both;
-  }
-  .hero::after {
-    content: "";
-    position: absolute;
-    right: -60px;
-    top: -70px;
-    width: 220px;
-    height: 220px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 30% 30%,
-      color-mix(in srgb, var(--primary) 34%, transparent), transparent 70%);
-    pointer-events: none;
-  }
-  .hero .eyebrow {
-    margin: 0 0 8px;
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-    color: color-mix(in srgb, var(--on-primary-container) 78%, transparent);
-  }
-  .hero h1 {
-    margin: 0 0 10px;
-    font-size: clamp(26px, 5vw, 36px);
-    line-height: 1.15;
-    font-weight: 600;
-    letter-spacing: -0.2px;
-    color: var(--on-primary-container);
-  }
-  .hero p {
-    margin: 0;
-    max-width: 58ch;
-    font-size: 15px;
-    line-height: 1.55;
-    color: color-mix(in srgb, var(--on-primary-container) 86%, transparent);
-  }
-
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 14px;
-    border-radius: var(--radius-s);
-    background: color-mix(in srgb, var(--surface) 55%, transparent);
-    border: 1px solid color-mix(in srgb, var(--outline) 40%, transparent);
-    color: var(--on-surface);
-    font-size: 13px;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-  .chip svg { width: 16px; height: 16px; fill: currentColor; opacity: 0.85; }
-  .chip.strong { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
-
-  /* --- Warning card ------------------------------------------------------ */
-  .warning {
-    display: flex;
-    gap: 14px;
-    padding: 18px;
-    margin-bottom: 18px;
-    border-radius: var(--radius-l);
-    background: var(--error-container);
-    color: var(--on-error-container);
-    animation: rise var(--dur-long) var(--ease-emphasized) 60ms both;
-  }
-  .warning .badge {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--radius-full);
-    background: color-mix(in srgb, var(--error) 22%, transparent);
-    color: var(--error);
-  }
-  .warning .badge svg { width: 20px; height: 20px; fill: currentColor; }
-  .warning strong { display: block; font-size: 15px; margin-bottom: 4px; }
-  .warning p { margin: 0; font-size: 13.5px; line-height: 1.5; }
-  .warning code { font-family: ui-monospace, "SFMono-Regular", monospace; font-size: 12.5px; }
-
-  /* --- Search ------------------------------------------------------------ */
-  .searchbar {
-    position: relative;
-    margin-bottom: 12px;
-    animation: rise var(--dur-long) var(--ease-emphasized) 120ms both;
-  }
-  .searchbar svg {
-    position: absolute;
-    left: 16px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 22px;
-    height: 22px;
-    fill: var(--on-surface-variant);
-    pointer-events: none;
-  }
-  #q {
-    width: 100%;
-    height: 56px;
-    padding: 0 48px 0 48px;
-    font-size: 16px;
-    font-family: inherit;
-    color: var(--on-surface);
-    background: var(--surface-container-high);
-    border: 1px solid transparent;
-    border-radius: var(--radius-xl);
-    transition: background var(--dur-short) linear, border-color var(--dur-short) linear,
-                box-shadow var(--dur-medium) var(--ease-standard);
-  }
-  #q::placeholder { color: var(--on-surface-variant); }
-  #q:focus {
-    outline: none;
-    background: var(--surface-container-lowest);
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
-  }
-  .clear {
-    position: absolute;
-    right: 8px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 40px;
-    height: 40px;
-    border: 0;
-    border-radius: var(--radius-full);
-    background: transparent;
-    color: var(--on-surface-variant);
-    cursor: pointer;
-    display: none;
-    place-items: center;
-    transition: background var(--dur-short) linear;
-  }
-  .clear:hover { background: var(--surface-container-highest); }
-  .clear svg { position: static; transform: none; width: 20px; height: 20px; }
-  .searchbar.has-value .clear { display: grid; }
-
-  .meta-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin: 6px 4px 16px;
-    font-size: 13px;
-    color: var(--on-surface-variant);
-  }
-  .ghost-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 16px;
-    border: 1px solid var(--outline-variant);
-    border-radius: var(--radius-full);
-    background: transparent;
-    color: var(--primary);
-    font-family: inherit;
-    font-size: 13.5px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background var(--dur-short) linear, transform var(--dur-short) var(--ease-standard);
-  }
-  .ghost-button:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
-  .ghost-button:active { transform: scale(0.96); }
-  .ghost-button svg { width: 18px; height: 18px; fill: currentColor; }
-
-  /* --- Module cards ------------------------------------------------------ */
-  #list { display: grid; gap: 12px; }
-
-  .card {
-    position: relative;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 16px;
-    padding: 20px;
-    border-radius: var(--radius-l);
-    background: var(--surface-container-low);
-    border: 1px solid color-mix(in srgb, var(--outline-variant) 55%, transparent);
-    box-shadow: 0 1px 2px transparent;
-    transition: transform var(--dur-medium) var(--ease-emphasized),
-                box-shadow var(--dur-medium) var(--ease-emphasized),
-                border-color var(--dur-medium) var(--ease-standard),
-                background var(--dur-medium) var(--ease-standard);
-    opacity: 0;
-    transform: translateY(14px) scale(0.99);
-  }
-  .card.in { opacity: 1; transform: none; }
-  .card.leaving { transition: opacity var(--dur-short) linear; opacity: 0; }
-  .card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 18px var(--shadow);
-    border-color: color-mix(in srgb, var(--primary) 40%, var(--outline-variant));
-    background: var(--surface-container-high);
-  }
-  .card .avatar {
-    display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: var(--radius-m);
-    background: var(--primary-container);
-    color: var(--on-primary-container);
-    font-weight: 700;
-    font-size: 16px;
-    letter-spacing: 0.4px;
-    flex: none;
-  }
-  .card .body { min-width: 0; }
-  .card .id {
-    margin: 0 0 4px;
-    font-family: ui-monospace, "SFMono-Regular", monospace;
-    font-size: 12px;
-    color: var(--on-surface-variant);
-    overflow-wrap: anywhere;
-  }
-  .card h2 { margin: 0 0 6px; font-size: 17px; font-weight: 600; letter-spacing: 0; }
-  .card .desc { margin: 0 0 14px; font-size: 14px; line-height: 1.55; color: var(--on-surface-variant); }
-
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .action {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: var(--radius-full);
-    background: var(--surface-container-highest);
-    color: var(--on-surface);
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background var(--dur-short) linear, transform var(--dur-short) var(--ease-standard);
-  }
-  .action:hover { background: color-mix(in srgb, var(--primary) 14%, var(--surface-container-highest)); }
-  .action:active { transform: scale(0.95); }
-  .action svg { width: 16px; height: 16px; fill: currentColor; }
-  .action.text { background: transparent; color: var(--primary); padding: 0 10px; }
-  .action.text:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
-
-  /* --- States ------------------------------------------------------------ */
-  .state {
-    display: grid;
-    justify-items: center;
-    text-align: center;
-    gap: 10px;
-    padding: 44px 20px;
-    border-radius: var(--radius-l);
-    background: var(--surface-container-low);
-    border: 1px dashed var(--outline-variant);
-    color: var(--on-surface-variant);
-    animation: rise var(--dur-medium) var(--ease-emphasized) both;
-  }
-  .state .state-icon {
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    border-radius: var(--radius-full);
-    background: var(--secondary-container);
-    color: var(--on-secondary-container);
-  }
-  .state .state-icon svg { width: 26px; height: 26px; fill: currentColor; }
-  .state strong { color: var(--on-surface); font-size: 16px; }
-  .state p { margin: 0; font-size: 13.5px; max-width: 46ch; line-height: 1.5; }
-
-  .skeleton {
-    height: 118px;
-    border-radius: var(--radius-l);
-    background: linear-gradient(100deg,
-      var(--surface-container-low) 30%,
-      var(--surface-container-high) 50%,
-      var(--surface-container-low) 70%);
-    background-size: 300% 100%;
-    animation: shimmer 1.4s linear infinite;
-  }
-
-  /* --- Footer ------------------------------------------------------------ */
-  footer {
-    margin-top: 32px;
-    padding: 22px 4px 0;
-    border-top: 1px solid var(--outline-variant);
-    font-size: 12.5px;
-    line-height: 1.6;
-    color: var(--on-surface-variant);
-  }
-  footer p { margin: 0 0 8px; }
-  footer a { font-weight: 500; }
-
-  /* --- Snackbar ---------------------------------------------------------- */
-  #snack {
-    position: fixed;
-    left: 50%;
-    bottom: 24px;
-    transform: translate(-50%, 140%);
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    max-width: min(520px, calc(100vw - 32px));
-    padding: 14px 18px;
-    border-radius: var(--radius-s);
-    background: var(--inverse-surface);
-    color: var(--inverse-on-surface);
-    font-size: 13.5px;
-    box-shadow: 0 8px 24px var(--shadow);
-    opacity: 0;
-    transition: transform var(--dur-medium) var(--ease-emphasized),
-                opacity var(--dur-short) linear;
-    pointer-events: none;
-  }
-  #snack.show { transform: translate(-50%, 0); opacity: 1; }
-
-  @keyframes rise {
-    from { opacity: 0; transform: translateY(16px); }
-    to { opacity: 1; transform: none; }
-  }
-  @keyframes shimmer {
-    from { background-position: 120% 0; }
-    to { background-position: -80% 0; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    *, *::before, *::after {
-      animation-duration: 1ms !important;
-      animation-delay: 0ms !important;
-      transition-duration: 1ms !important;
-    }
-    .card { opacity: 1; transform: none; }
-  }
-
-  @media (max-width: 520px) {
-    .card { grid-template-columns: 1fr; }
-    .card .avatar { width: 40px; height: 40px; border-radius: var(--radius-s); font-size: 14px; }
-    .hero { padding: 22px 18px; }
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#6750a4">
+  <meta name="description" content="Открытый магазин модулей TikTok Moduled. Каталог собирается из GitHub-репозиториев.">
+  <title>TikTok Moduled — магазин модулей</title>
+  <link rel="stylesheet" href="styles.css">
+  <script>(function(){try{var t=localStorage.getItem('tm-theme');if(!t)t=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=t==='dark'?'#1d1b20':'#fef7ff'}catch(e){}})()</script>
 </head>
 <body>
+  <a class="skip-link" href="#catalog">Перейти к каталогу</a>
+  <svg class="icon-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-9-2 10"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 20 6.5V11c0 5.25-3.4 9.74-8 11-4.6-1.26-8-5.75-8-11V6.5L12 3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10v6m0-9v.01"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v7c0 1.66 3.13 3 7 3s7-1.34 7-3V5M5 12v7c0 1.66 3.13 3 7 3s7-1.34 7-3v-7"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h16"/><circle cx="17" cy="12" r="2"/><circle cx="8" cy="6" r="2"/><circle cx="14" cy="18" r="2"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v5l-4 2v-7z"/></symbol>
+    <symbol id="i-empty" viewBox="0 0 24 24"><path d="M20 7 12 3 4 7v10l8 4 8-4z"/><path d="M12 11v4m0 3v.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.22 4.22l1.77 1.77M17.95 17.95l1.83 1.83M2 12h2.5M19.5 12H22M4.22 19.78l1.77-1.77M17.95 6.05l1.83-1.83"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z"/></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24"><path d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.59 13.41 11 3.83A2 2 0 0 0 9.59 3H4a1 1 0 0 0-1 1v5.59a2 2 0 0 0 .58 1.41l9.59 9.59a2 2 0 0 0 2.82 0l4.59-4.59a2 2 0 0 0 .01-2.59Z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></symbol>
+  </svg>
 
-<div class="appbar" id="appbar">
-  <div class="brand" aria-hidden="true">TM</div>
-  <div class="appbar-titles">
-    <span class="appbar-title">TModules</span>
-    <span class="appbar-sub">Каталог модулей</span>
-  </div>
-  <a class="icon-button" href="https://github.com/RubCut/TIkTok-Moduled" aria-label="Репозиторий на GitHub" rel="noopener">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
-  </a>
-</div>
-
-<div class="wrap">
-
-  <section class="hero">
-    <p class="eyebrow">GitHub Pages · schemaVersion 1</p>
-    <h1>Модули TModules</h1>
-    <p>Статический HTTPS-каталог: приложение не загружает его в фоне.
-       Обновление выполняется только по явному нажатию пользователя, а при
-       недоступности сети остаётся кэш с известным возрастом.</p>
-    <div class="chips">
-      <span class="chip strong" id="count-chip">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h10v2H4z"/></svg>
-        <span id="count">…</span>
-      </span>
-      <span class="chip">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 3 5v6c0 5.25 3.84 10.74 9 12 5.16-1.26 9-6.75 9-12V5Zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11Z"/></svg>
-        Только HTTPS
-      </span>
-      <span class="chip">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2Zm0-4h-2V7h2Z"/></svg>
-        Без автозагрузки
-      </span>
+  <header class="topbar" id="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#hero" aria-label="TikTok Moduled — на главную">
+        <span class="brand-mark" aria-hidden="true"><span></span></span>
+        <span class="brand-text"><strong>TikTok</strong> Moduled</span>
+      </a>
+      <button class="nav-toggle icon-btn" id="nav-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="Открыть меню">
+        <svg class="icon"><use href="#i-menu"></use></svg>
+      </button>
+      <nav class="main-nav" id="main-nav" aria-label="Основная навигация">
+        <a class="nav-link active" href="#hero" data-nav="hero">Главная</a>
+        <a class="nav-link" href="#catalog" data-nav="catalog"><svg class="icon" aria-hidden="true"><use href="#i-package"></use></svg>Каталог</a>
+        <a class="nav-link" href="#process" data-nav="process">Как это работает</a>
+        <a class="nav-link" href="#safety" data-nav="safety"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>Безопасность</a>
+        <div class="nav-actions">
+          <button class="icon-btn theme-toggle" id="theme-toggle" aria-label="Переключить на тёмную тему" title="Переключить тему">
+            <svg class="icon icon-moon"><use href="#i-moon"></use></svg>
+            <svg class="icon icon-sun"><use href="#i-sun"></use></svg>
+          </button>
+          <a class="btn btn-tonal btn-sm" href="author-guide.html">Авторам</a>
+        </div>
+      </nav>
     </div>
-  </section>
+  </header>
 
-  <div class="warning" role="note">
-    <span class="badge" aria-hidden="true">
-      <svg viewBox="0 0 24 24"><path d="M1 21h22L12 2Zm12-3h-2v-2h2Zm0-4h-2v-4h2Z"/></svg>
-    </span>
-    <div>
-      <strong>Граница доверия (§14.1)</strong>
-      <p>Модули выполняются с правами процесса приложения-хоста. Включайте только
-         тот код, которому доверяете: каталог не проверяет код автоматически.
-         Модерация источника описана в
-         <a href="https://github.com/RubCut/TIkTok-Moduled/blob/main/docs/CATALOG_MODERATION.md" rel="noopener">docs/CATALOG_MODERATION.md</a>.</p>
-    </div>
-  </div>
+  <main>
+    <section class="section hero" id="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <p class="section-kicker"><span class="pulse-dot"></span> GitHub Pages · Открытый каталог</p>
+          <h1>Модули для TikTok — <em>в одном магазине.</em></h1>
+          <p class="hero-lead">Каталог автоматически собирается из подключённых GitHub-репозиториев. Проверяйте описание, хеш архива и скачивайте модуль из указанного источника.</p>
+          <div class="hero-actions">
+            <a class="btn btn-filled" href="#catalog">Смотреть каталог <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>
+            <a class="btn btn-outlined" href="#process">Как это работает</a>
+          </div>
+          <p class="hero-note">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+            <span>GitHub Pages показывает метаданные и ссылки. Код модуля не выполняется и не проверяется сайтом.</span>
+          </p>
+        </div>
+        <div class="hero-visual reveal" aria-hidden="true">
+          <div class="orb orb-1"></div>
+          <div class="orb orb-2"></div>
+          <div class="preview-card preview-card-back"></div>
+          <div class="preview-card preview-card-main">
+            <div class="preview-top">
+              <div class="preview-icon"></div>
+              <span class="preview-dot"></span><span class="preview-dot"></span><span class="preview-dot"></span>
+            </div>
+            <div class="preview-title">Пример модуля</div>
+            <div class="preview-line"></div>
+            <div class="preview-line short"></div>
+            <div class="preview-tags"><span>live index</span><span>GitHub</span></div>
+            <div class="preview-bar"></div>
+          </div>
+          <div class="float-chip chip-top"><svg class="icon"><use href="#i-database"></use></svg> JSON-first</div>
+          <div class="float-chip chip-bottom"><svg class="icon"><use href="#i-shield"></use></svg> Без обещаний</div>
+        </div>
+      </div>
+    </section>
 
-  <div class="searchbar" id="searchbar">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z"/></svg>
-    <input id="q" type="search" placeholder="Поиск по названию, ID или описанию" aria-label="Поиск по каталогу" autocomplete="off" spellcheck="false">
-    <button class="clear" id="clear" type="button" aria-label="Очистить поиск">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12Z"/></svg>
-    </button>
-  </div>
+    <section class="stats" aria-label="Статистика каталога">
+      <div class="container stats-grid reveal">
+        <div class="stat">
+          <div class="stat-icon"><svg class="icon"><use href="#i-package"></use></svg></div>
+          <div><span class="stat-value" id="stat-modules">—</span><span class="stat-label">модулей в индексе</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-icon"><svg class="icon"><use href="#i-shield"></use></svg></div>
+          <div><span class="stat-value">SHA-256</span><span class="stat-label">хеш для каждой записи</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-icon"><svg class="icon"><use href="#i-database"></use></svg></div>
+          <div><span class="stat-value">JSON</span><span class="stat-label">открытый формат данных</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-icon"><svg class="icon"><use href="#i-clock"></use></svg></div>
+          <div><span class="stat-value">Auto</span><span class="stat-label">сборка через Actions</span></div>
+        </div>
+      </div>
+    </section>
 
-  <div class="meta-row">
-    <span id="status" aria-live="polite">Загрузка каталога…</span>
-    <button class="ghost-button" id="copy-catalog" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12Zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm0 16H8V7h11Z"/></svg>
-      Адрес каталога
-    </button>
-  </div>
+    <section class="section section-surface" id="catalog" aria-labelledby="catalog-title">
+      <div class="container">
+        <div class="section-heading section-heading-row reveal">
+          <div>
+            <p class="section-kicker">Коллекция</p>
+            <h2 id="catalog-title">Каталог модулей</h2>
+            <p>Данные загружаются из <code>data/catalog.json</code>. Файл собирается из descriptor-файлов подключённых репозиториев.</p>
+          </div>
+          <div class="catalog-count-badge">
+            <strong id="catalog-count">—</strong>
+            <span id="catalog-count-label">загрузка…</span>
+          </div>
+        </div>
+        <div class="catalog-status reveal" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="catalog-updated">Проверяем индекс…</span>
+          <a href="data/catalog.json" target="_blank" rel="noopener">Открыть JSON <svg class="icon" aria-hidden="true"><use href="#i-external"></use></svg></a>
+        </div>
+        <div class="catalog-toolbar reveal" role="search" aria-label="Поиск по каталогу">
+          <div class="search-field">
+            <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <label class="sr-only" for="module-search">Поиск по названию, описанию и тегам</label>
+            <input id="module-search" type="search" placeholder="Найти модуль, тег или автора…" autocomplete="off" spellcheck="false">
+            <button id="clear-search" class="icon-btn clear-search" type="button" aria-label="Очистить поиск" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+            </button>
+          </div>
+          <label class="sort-control">
+            <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
+            <span class="sr-only">Сортировка</span>
+            <select id="sort-modules">
+              <option value="name">По названию</option>
+              <option value="updated">По дате</option>
+            </select>
+          </label>
+        </div>
 
-  <main id="list" aria-busy="true">
-    <div class="skeleton"></div>
-    <div class="skeleton"></div>
-    <div class="skeleton"></div>
+        <div class="catalog-layout">
+          <div class="filters-overlay" id="filters-overlay"></div>
+          <aside class="filters-panel reveal" id="filters-panel" aria-labelledby="filters-title">
+            <div class="filters-head">
+              <h3 id="filters-title">Фильтры</h3>
+              <div style="display:flex;gap:4px;align-items:center">
+                <button id="reset-filters" class="text-btn" type="button">Сбросить</button>
+                <button id="filters-close" class="icon-btn filters-close" type="button" aria-label="Закрыть фильтры"><svg class="icon"><use href="#i-close"></use></svg></button>
+              </div>
+            </div>
+            <fieldset class="filter-group">
+              <legend>Статус записи</legend>
+              <label class="filter-option"><input type="checkbox" name="status" value="listed" checked><span class="checkmark"></span><span>Доступно</span><small id="listed-count">—</small></label>
+              <label class="filter-option"><input type="checkbox" name="status" value="example-not-live"><span class="checkmark"></span><span>Пример / не live</span><small id="status-count">—</small></label>
+              <label class="filter-option"><input type="checkbox" name="status" value="archived"><span class="checkmark"></span><span>Архив</span><small id="archived-count">—</small></label>
+            </fieldset>
+            <fieldset class="filter-group">
+              <legend>Тип</legend>
+              <div id="type-filters" class="dynamic-filters"><p class="filter-muted">Загружаем типы…</p></div>
+            </fieldset>
+          </aside>
+
+          <div class="results-column reveal">
+            <div class="results-bar">
+              <p id="results-summary" aria-live="polite">Загружаем записи…</p>
+              <button id="mobile-filters" class="btn btn-tonal btn-sm mobile-filters-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-filter"></use></svg> Фильтры</button>
+            </div>
+            <div id="module-grid" class="module-grid" aria-live="polite" aria-busy="true"></div>
+            <div id="empty-state" class="empty-state" hidden>
+              <div class="empty-icon"><svg class="icon"><use href="#i-empty"></use></svg></div>
+              <h3 id="empty-title">Ничего не нашли</h3>
+              <p id="empty-description">Попробуйте изменить запрос или снять один из фильтров.</p>
+              <button id="empty-reset" class="btn btn-tonal" type="button">Сбросить фильтры</button>
+            </div>
+            <div id="load-error" class="empty-state error-state" hidden>
+              <div class="empty-icon"><svg class="icon"><use href="#i-info"></use></svg></div>
+              <h3>Не удалось загрузить каталог</h3>
+              <p>Проверьте, что GitHub Pages собрал каталог и файл <code>data/catalog.json</code> доступен.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-low" id="notice" aria-labelledby="notice-title">
+      <div class="container">
+        <div class="notice-card reveal">
+          <div class="notice-icon"><svg class="icon"><use href="#i-info"></use></svg></div>
+          <div>
+            <h2 id="notice-title">Что означает «доступно»</h2>
+            <p>Запись прошла проверку формата и содержит HTTPS-ссылку на архив и SHA-256. Это не аудит кода, не подтверждение авторства и не гарантия совместимости. Перед установкой проверяйте источник и хеш.</p>
+          </div>
+          <a class="btn btn-text" href="#safety">Ограничения <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-surface" id="process" aria-labelledby="process-title">
+      <div class="container">
+        <div class="section-heading reveal">
+          <p class="section-kicker">Прозрачно по умолчанию</p>
+          <h2 id="process-title">Как устроен этот сайт</h2>
+          <p>Минимум магии: GitHub Actions читает репозитории, а статический интерфейс показывает результат без backend и базы данных.</p>
+        </div>
+        <ol class="process-grid">
+          <li class="process-card reveal">
+            <span class="step-num">01</span>
+            <div class="step-icon"><svg class="icon"><use href="#i-database"></use></svg></div>
+            <h3>Репозитории авторов</h3>
+            <p>Каждый автор публикует <code>moduled.json</code> и архив в своём GitHub-репозитории.</p>
+          </li>
+          <li class="process-card reveal">
+            <span class="step-num">02</span>
+            <div class="step-icon"><svg class="icon"><use href="#i-check"></use></svg></div>
+            <h3>Автоматическая сборка</h3>
+            <p>Workflow по расписанию читает источники, проверяет схему, HTTPS, ID и SHA-256, затем обновляет индекс.</p>
+          </li>
+          <li class="process-card reveal">
+            <span class="step-num">03</span>
+            <div class="step-icon"><svg class="icon"><use href="#i-code"></use></svg></div>
+            <h3>Открытый JSON</h3>
+            <p>Сайт и TModules используют машинный <code>data/catalog.json</code>, а HTML не является базой каталога.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section section-low" id="safety" aria-labelledby="safety-title">
+      <div class="container safety-grid">
+        <div class="safety-intro reveal">
+          <p class="section-kicker">Перед использованием</p>
+          <h2 id="safety-title">Доверие начинается с ограничений</h2>
+          <p>Этот сайт не является официальным ресурсом TikTok и не проводит аудит кода. Название проекта не означает одобрение, поддержку или совместимость со стороны TikTok.</p>
+          <a class="btn btn-tonal" href="author-guide.html">Правила публикации <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>
+        </div>
+        <div class="safety-list reveal">
+          <article class="safety-item">
+            <div class="safety-item-icon"><svg class="icon"><use href="#i-shield"></use></svg></div>
+            <div><h3>Не проверено</h3><p>Наличие записи не подтверждает безопасность, качество, авторство или работоспособность модуля.</p></div>
+          </article>
+          <article class="safety-item">
+            <div class="safety-item-icon"><svg class="icon"><use href="#i-info"></use></svg></div>
+            <div><h3>Источник виден</h3><p>Карточка ведёт в авторский репозиторий и показывает прямую ссылку на архив. Ссылка сама по себе не доказывает доверие.</p></div>
+          </article>
+          <article class="safety-item">
+            <div class="safety-item-icon"><svg class="icon"><use href="#i-check"></use></svg></div>
+            <div><h3>Проверяйте сами</h3><p>Сверяйте происхождение файлов, разрешения, подписи и резервные копии до любых изменений приложения.</p></div>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <footer>
-    <p><strong>TModules</strong> — менеджер модулей для TikTok. Каталог соответствует
-       схеме <code>schemaVersion&nbsp;1</code>: <code>modules[]</code> с полями
-       <code>id</code>, <code>name</code>, <code>description</code>,
-       <code>manifestUrl</code>.</p>
-    <p>Обновление каталога в приложении — только по запросу пользователя; адрес
-       по умолчанию закреплён решением
-       <a href="https://github.com/RubCut/TIkTok-Moduled/blob/main/docs/adr/ADR-0005-catalog-address.md" rel="noopener">ADR-0005</a>.
-       При ошибке источника кэш не затирается.</p>
-    <p>Файлы <code>descriptors/&lt;id&gt;.json</code> публикуются вместе с релизом
-       (<code>.github/scripts/publish-descriptors.py</code>): до релиза ссылка на
-       манифест честно отвечает 404, и приложение сообщает
-       <code>DESCRIPTOR_FETCH_FAILED</code> вместо мнимого успеха.</p>
-    <p><a href="https://github.com/RubCut/TIkTok-Moduled" rel="noopener">Исходный код</a> ·
-       <a href="./catalog.json">catalog.json</a> ·
-       <a href="https://github.com/RubCut/TIkTok-Moduled/blob/main/%D0%A2%D0%97_TikTok_Moduled.md" rel="noopener">ТЗ</a></p>
-    <noscript><p>Для отображения каталога нужен JavaScript. Сам каталог доступен
-      напрямую: <a href="./catalog.json">catalog.json</a>.</p></noscript>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand-col">
+        <a class="brand" href="#hero"><span class="brand-mark" aria-hidden="true"><span></span></span><span class="brand-text"><strong>TikTok</strong> Moduled</span></a>
+        <p>Открытый статический магазин. Метаданные собираются из репозиториев авторов.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Навигация в подвале">
+        <a href="#hero">Главная</a>
+        <a href="#catalog">Каталог</a>
+        <a href="#process">Как это работает</a>
+        <a href="#safety">Безопасность</a>
+        <a href="author-guide.html">Авторам</a>
+      </nav>
+      <div class="footer-meta">
+        <p>Без трекеров · GitHub Pages</p>
+        <p><a href="data/catalog.json" target="_blank" rel="noopener">catalog.json</a></p>
+      </div>
+    </div>
   </footer>
-</div>
 
-<div id="snack" role="status" aria-live="polite"></div>
-
-<script>
-(function () {
-  "use strict";
-
-  var list = document.getElementById("list");
-  var status_ = document.getElementById("status");
-  var count = document.getElementById("count");
-  var q = document.getElementById("q");
-  var clear = document.getElementById("clear");
-  var searchbar = document.getElementById("searchbar");
-  var snackEl = document.getElementById("snack");
-  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  var modules = [];
-  var renderToken = 0;
-
-  function icon(path) {
-    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
-  }
-
-  var ICON_COPY = "M16 1H4a2 2 0 0 0-2 2v14h2V3h12Zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm0 16H8V7h11Z";
-  var ICON_OPEN = "M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3M5 5h5V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5h-2v5H5Z";
-  var ICON_SEARCH_OFF = "M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z";
-
-  function snack(message, actionLabel, action) {
-    snackEl.textContent = "";
-    var text = document.createElement("span");
-    text.textContent = message;
-    text.style.flex = "1";
-    snackEl.appendChild(text);
-    if (actionLabel) {
-      var button = document.createElement("button");
-      button.className = "action text";
-      button.type = "button";
-      button.textContent = actionLabel;
-      button.style.color = "var(--inverse-on-surface)";
-      button.addEventListener("click", function () {
-        action();
-        hideSnack();
-      });
-      snackEl.appendChild(button);
-    }
-    snackEl.classList.add("show");
-    clearTimeout(snack.timer);
-    snack.timer = setTimeout(hideSnack, 4200);
-  }
-
-  function hideSnack() {
-    snackEl.classList.remove("show");
-    clearTimeout(snack.timer);
-  }
-
-  function copy(text, label) {
-    var done = function () { snack(label + " скопирован в буфер обмена"); };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text, label); });
-    } else {
-      fallbackCopy(text, label);
-    }
-  }
-
-  function fallbackCopy(text, label) {
-    var area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    try {
-      document.execCommand("copy");
-      snack(label + " скопирован в буфер обмена");
-    } catch (e) {
-      snack("Не удалось скопировать. Адрес: " + text);
-    }
-    document.body.removeChild(area);
-  }
-
-  function initials(name, id) {
-    var source = (name || id || "?").trim();
-    var parts = source.split(/[\s._-]+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return source.slice(0, 2).toUpperCase();
-  }
-
-  function matches(module, needle) {
-    if (!needle) {
-      return true;
-    }
-    return (module.id + " " + module.name + " " + (module.description || ""))
-      .toLowerCase()
-      .indexOf(needle) !== -1;
-  }
-
-  function stateCard(kind, title, text) {
-    var wrap = document.createElement("div");
-    wrap.className = "state";
-    var badge = document.createElement("div");
-    badge.className = "state-icon";
-    badge.innerHTML = icon(kind === "empty" ? ICON_SEARCH_OFF : ICON_OPEN);
-    var strong = document.createElement("strong");
-    strong.textContent = title;
-    var p = document.createElement("p");
-    p.textContent = text;
-    wrap.appendChild(badge);
-    wrap.appendChild(strong);
-    wrap.appendChild(p);
-    return wrap;
-  }
-
-  function buildCard(module, index) {
-    var card = document.createElement("article");
-    card.className = "card";
-    if (!reduced) {
-      // Каскад появления: задержка снимается после входа, чтобы hover-анимация
-      // карточки не «догоняла» курсор с запозданием.
-      var delay = Math.min(index, 7) * 45;
-      card.style.transitionDelay = delay + "ms";
-      setTimeout(function () {
-        card.style.transitionDelay = "0ms";
-      }, delay + 520);
-    }
-
-    var avatar = document.createElement("div");
-    avatar.className = "avatar";
-    avatar.setAttribute("aria-hidden", "true");
-    avatar.textContent = initials(module.name, module.id);
-
-    var body = document.createElement("div");
-    body.className = "body";
-
-    var idLine = document.createElement("p");
-    idLine.className = "id";
-    idLine.textContent = module.id;
-
-    var title = document.createElement("h2");
-    title.textContent = module.name;
-
-    var desc = document.createElement("p");
-    desc.className = "desc";
-    desc.textContent = module.description || "Описание не указано.";
-
-    var actions = document.createElement("div");
-    actions.className = "actions";
-
-    var copyButton = document.createElement("button");
-    copyButton.className = "action";
-    copyButton.type = "button";
-    copyButton.innerHTML = icon(ICON_COPY) + "<span>manifestUrl</span>";
-    copyButton.setAttribute("aria-label", "Скопировать адрес манифеста модуля " + module.name);
-    copyButton.addEventListener("click", function () {
-      copy(module.manifestUrl, "Адрес манифеста");
-    });
-
-    var openLink = document.createElement("a");
-    openLink.className = "action text";
-    openLink.href = module.manifestUrl;
-    openLink.rel = "noopener";
-    openLink.innerHTML = icon(ICON_OPEN) + "<span>Манифест</span>";
-
-    var descriptor = module.manifestUrl.replace(/\/[^/]*$/, "/" + module.id + ".json");
-    var descriptorLink = document.createElement("a");
-    descriptorLink.className = "action text";
-    descriptorLink.href = descriptor;
-    descriptorLink.rel = "noopener";
-    descriptorLink.textContent = "descriptor";
-
-    actions.appendChild(copyButton);
-    actions.appendChild(openLink);
-    actions.appendChild(descriptorLink);
-
-    body.appendChild(idLine);
-    body.appendChild(title);
-    body.appendChild(desc);
-    body.appendChild(actions);
-
-    card.appendChild(avatar);
-    card.appendChild(body);
-    return card;
-  }
-
-  function render() {
-    var token = ++renderToken;
-    var needle = q.value.trim().toLowerCase();
-    var visible = modules.filter(function (module) { return matches(module, needle); });
-
-    list.setAttribute("aria-busy", "false");
-    count.textContent = visible.length + " из " + modules.length;
-    status_.textContent = modules.length
-      ? (visible.length === modules.length
-          ? "Каталог загружен · обновление только вручную"
-          : "Найдено " + visible.length + " из " + modules.length)
-      : "Каталог пуст";
-
-    var cards = document.createElement("div");
-    cards.style.display = "grid";
-    cards.style.gap = "12px";
-
-    if (visible.length === 0) {
-      cards.appendChild(stateCard("empty", "Ничего не найдено",
-        "Попробуйте другое слово: поиск идёт по ID, названию и описанию модуля."));
-    } else {
-      visible.forEach(function (module, index) {
-        cards.appendChild(buildCard(module, index));
-      });
-    }
-
-    var old = list.firstElementChild;
-    if (old && !reduced) {
-      old.style.transition = "opacity 120ms linear";
-      old.style.opacity = "0";
-    }
-
-    window.setTimeout(function () {
-      if (token !== renderToken) {
-        return;
-      }
-      list.textContent = "";
-      list.appendChild(cards);
-      requestAnimationFrame(function () {
-        Array.prototype.forEach.call(cards.children, function (child) {
-          if (child.classList.contains("card")) {
-            child.classList.add("in");
-          }
-        });
-      });
-    }, old && !reduced ? 120 : 0);
-  }
-
-  function load() {
-    fetch("./catalog.json", { cache: "no-store" })
-      .then(function (response) {
-        if (!response.ok) {
-          throw new Error("HTTP " + response.status);
-        }
-        return response.json();
-      })
-      .then(function (catalog) {
-        modules = Array.isArray(catalog.modules) ? catalog.modules.filter(function (m) {
-          return m && m.id && m.name && m.manifestUrl;
-        }) : [];
-        if (catalog.schemaVersion !== 1) {
-          status_.textContent = "Неожиданная версия схемы: " + catalog.schemaVersion;
-        }
-        render();
-      })
-      .catch(function (error) {
-        list.textContent = "";
-        list.setAttribute("aria-busy", "false");
-        status_.textContent = "Каталог недоступен";
-        count.textContent = "ошибка";
-        var failure = stateCard("empty", "Каталог не загрузился",
-          "Проверьте соединение и обновите страницу. Приложение в такой ситуации " +
-          "показывает сохранённый кэш и его возраст (" + error.message + ").");
-        var retry = document.createElement("button");
-        retry.className = "ghost-button";
-        retry.type = "button";
-        retry.textContent = "Повторить";
-        retry.addEventListener("click", function () {
-          list.textContent = "";
-          list.setAttribute("aria-busy", "true");
-          load();
-        });
-        failure.appendChild(retry);
-        list.appendChild(failure);
-      });
-  }
-
-  q.addEventListener("input", function () {
-    searchbar.classList.toggle("has-value", q.value.length > 0);
-    clearTimeout(q.timer);
-    q.timer = setTimeout(render, 90);
-  });
-
-  q.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && q.value) {
-      q.value = "";
-      searchbar.classList.remove("has-value");
-      render();
-    }
-  });
-
-  clear.addEventListener("click", function () {
-    q.value = "";
-    searchbar.classList.remove("has-value");
-    q.focus();
-    render();
-  });
-
-  document.getElementById("copy-catalog").addEventListener("click", function () {
-    var url = new URL("./catalog.json", window.location.href).href;
-    copy(url, "Адрес каталога");
-  });
-
-  var appbar = document.getElementById("appbar");
-  function onScroll() {
-    appbar.classList.toggle("scrolled", window.scrollY > 4);
-  }
-  window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
-
-  load();
-})();
-</script>
+  <script src="app.js" defer></script>
 </body>
 </html>

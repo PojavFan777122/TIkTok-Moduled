@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Формат репозитория модуля TikTok Moduled.">
+    <title>Публикация модуля · TikTok Moduled</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="index.html#top" aria-label="TikTok Moduled — на главную">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="brand-text"><strong>TikTok</strong> Moduled</span>
+        </a>
+        <a class="button button-text" href="index.html#catalog">← В магазин</a>
+      </div>
+    </header>
+    <main class="guide-page">
+      <div class="container guide-container">
+        <p class="section-kicker">Для авторов</p>
+        <h1>Подключите свой модуль</h1>
+        <p class="guide-lead">Магазин читает публичный GitHub-репозиторий через <code>moduled.json</code>. Сайт не запускает DEX и не хранит ZIP-файлы у себя.</p>
+
+        <section class="guide-card">
+          <h2>1. Добавьте descriptor</h2>
+          <p>Разместите файл <code>moduled.json</code> в корне репозитория и укажите точный HTTPS URL архива и его SHA-256.</p>
+          <pre><code>{
+  "schemaVersion": 1,
+  "id": "org.author.example",
+  "name": "Example module",
+  "summary": "Короткое описание",
+  "description": "Полное описание возможностей и ограничений.",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "entrypoint": "org.author.example.MainModule",
+  "targetPackages": ["com.example.host"],
+  "type": "Интерфейс",
+  "tags": ["example"],
+  "repository": "https://github.com/author/example-module",
+  "downloadUrl": "https://github.com/author/example-module/releases/download/v1.0.0/example-module.zip",
+  "archiveSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}</code></pre>
+          <p>В примере выше замените нулевой хеш на результат <code>sha256sum</code>.</p>
+        </section>
+
+        <section class="guide-card">
+          <h2>2. Подготовьте архив</h2>
+          <p>Текущий формат v1 поддерживает ZIP ровно с двумя файлами в корне: <code>module.json</code> и <code>classes.dex</code>. Архив лучше прикреплять к GitHub Release. После загрузки пересчитайте SHA-256.</p>
+          <p class="guide-command"><code>sha256sum example-module.zip</code></p>
+        </section>
+
+        <section class="guide-card">
+          <h2>3. Отправьте заявку</h2>
+          <p>Откройте pull request в список <code>site/data/repositories.json</code> проекта. Добавьте только публичный URL репозитория:</p>
+          <pre><code>{
+  "url": "https://github.com/author/example-module",
+  "descriptor": "moduled.json",
+  "label": "Example module"
+}</code></pre>
+          <p>GitHub Actions проверит все источники и опубликует обновлённый индекс на Pages. Если descriptor недоступен или нарушает схему, публикация остановится, а предыдущий каталог останется доступным.</p>
+        </section>
+
+        <aside class="guide-warning">
+          <strong>Важно:</strong> наличие карточки означает проверку структуры метаданных, а не безопасность, авторство или совместимость кода. DEX выполняется с возможностями процесса хоста.
+        </aside>
+      </div>
+    </main>
+    <footer class="site-footer"><div class="container footer-inner"><p class="footer-meta">TikTok Moduled · GitHub Pages</p></div></footer>
+  </body>
+</html>
