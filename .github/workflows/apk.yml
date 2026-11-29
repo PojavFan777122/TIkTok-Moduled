@@ -2,8 +2,8 @@ name: APK
 
 # Ручная сборка тестового APK: собирает debug-сборки и прикладывает их к
 # prerelease-релизу, чтобы APK можно было скачать обычной ссылкой с GitHub.
-# Автоматически не запускается — только workflow_dispatch (и только с ветки,
-# где включён workflow).
+# Запускается только вручную: workflow_dispatch (после слияния в main) или
+# пушем маркерного файла .github/apk-request.txt.
 
 on:
   workflow_dispatch:
@@ -12,6 +12,12 @@ on:
         description: "Метка сборки (попадёт в имя тега)"
         required: false
         default: "test"
+  # Ветки, которых ещё нет в main, не видны в списке workflow_dispatch,
+  # поэтому дополнительно разрешаем запуск пушем маркерного файла:
+  # содержимое файла становится меткой сборки.
+  push:
+    paths:
+      - ".github/apk-request.txt"
 
 permissions:
   contents: write
@@ -79,6 +85,9 @@ jobs:
           LABEL: ${{ inputs.label }}
         run: |
           set -e
+          if [ -z "$LABEL" ] && [ -f .github/apk-request.txt ]; then
+            LABEL="$(tr -dc 'a-zA-Z0-9._-' < .github/apk-request.txt | head -c 24)"
+          fi
           TAG="apk-$(date -u +%Y%m%d-%H%M%S)-${LABEL:-test}"
           gh release create "$TAG" artifacts/apks/*.apk \
             --prerelease \
