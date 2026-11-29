@@ -375,6 +375,10 @@ public class PatcherEngineTest {
         assertTrue(second.errorMessage(), second.isOk());
         assertTrue("повторный патч обязан распознаваться (PAT-11)", second.value().repatch);
         assertTrue(second.value().canProceed());
+        assertEquals("имя runtime DEX должно сохраняться", first.value().runtimeDexEntry,
+                second.value().runtimeDexEntry);
+        assertEquals("настоящий Application должен восстанавливаться из adapter.json",
+                APP_CLASS, second.value().entryPoint.originalApplicationName);
         boolean hasReplace = false;
         for (ConflictResolver.Conflict conflict : second.value().conflicts) {
             if (conflict.decision == ConflictResolver.Decision.REPLACE) {
@@ -394,6 +398,21 @@ public class PatcherEngineTest {
         assertEquals(firstPatch.value().signatureFingerprint,
                 secondPatch.value().signatureFingerprint);
 
+        Result<PatchPlan> third = engine.plan(secondPatch.value().output, matchingProfile(),
+                Arrays.asList(AbiSupport.ARM64_V8A), null, "AA:BB:CC:DD", null);
+        assertTrue(third.errorMessage(), third.isOk());
+        assertTrue(third.value().repatch);
+        assertTrue(third.value().canProceed());
+        assertEquals("имя runtime DEX не должно накапливать classesN.dex",
+                first.value().runtimeDexEntry, third.value().runtimeDexEntry);
+        assertEquals(APP_CLASS, third.value().entryPoint.originalApplicationName);
+
+        Result<PatchOutcome> thirdPatch = engine.patch(third.value(), secondPatch.value().output,
+                keyDir, SigningKeys.DEFAULT_ALIAS, "host-repatched-3.apk", outDir);
+        assertTrue(thirdPatch.errorMessage(), thirdPatch.isOk());
+        assertTrue(thirdPatch.value().succeeded());
+        assertEquals(first.value().runtimeDexEntry, third.value().runtimeDexEntry);
+
         // В итоговом APK нет дублей записей платформы и ровно один recovery-экран.
         try (ZipFile zip = new ZipFile(secondPatch.value().output)) {
             int dexCount = 0;
@@ -409,6 +428,58 @@ public class PatcherEngineTest {
                 new com.android.apksig.ApkVerifier.Builder(secondPatch.value().output)
                         .build().verify();
         assertTrue(verification.isVerified());
+
+        assertTrue(readZipEntry(thirdPatch.value().output, RuntimePayload.ENTRY_ADAPTER)
+                .contains("\"originalApplication\":\"" + APP_CLASS + '"'));
+    }
+
+    @Test
+    public void repatchWithMissingOriginalApplicationIsBlocked() throws Exception {
+        Result<PatchPlan> first = planDefault();
+        assertTrue(first.errorMessage(), first.isOk());
+        Result<PatchOutcome> patched = engine.patch(first.value(), inputApk, keyDir,
+                SigningKeys.DEFAULT_ALIAS, "host-patched.apk", outDir);
+        assertTrue(patched.errorMessage(), patched.isOk());
+
+        File damaged = apkWithAdapter(patched.value().output,
+                "{\"schemaVersion\":1,\"targetPackage\":\"" + PACKAGE + "\"}");
+        Result<PatchPlan> planned = engine.plan(damaged, matchingProfile(),
+                Arrays.asList(AbiSupport.ARM64_V8A), null, "AA:BB:CC:DD", null);
+        assertTrue(planned.errorMessage(), planned.isOk());
+        assertFalse("без originalApplication нельзя безопасно повторять патч",
+                planned.value().canProceed());
+        assertTrue(planned.value().toText().contains("originalApplication"));
+
+        Result<PatchOutcome> refused = engine.patch(planned.value(), damaged, keyDir,
+                SigningKeys.DEFAULT_ALIAS, "lost-host.apk", outDir);
+        assertTrue(refused.isOk());
+        assertFalse(refused.value().succeeded());
+        assertFalse(new File(outDir, "lost-host.apk").exists());
+    }
+
+    @Test
+    public void repatchWithInvalidOriginalApplicationIsBlocked() throws Exception {
+        Result<PatchPlan> first = planDefault();
+        assertTrue(first.errorMessage(), first.isOk());
+        Result<PatchOutcome> patched = engine.patch(first.value(), inputApk, keyDir,
+                SigningKeys.DEFAULT_ALIAS, "host-patched.apk", outDir);
+        assertTrue(patched.errorMessage(), patched.isOk());
+
+        String[] invalidValues = {
+                "7",
+                "\"dev.moduled.runtime.RuntimeApplication\""
+        };
+        for (int i = 0; i < invalidValues.length; i++) {
+            File damaged = apkWithAdapter(patched.value().output,
+                    "{\"schemaVersion\":1,\"originalApplication\":"
+                            + invalidValues[i] + "}");
+            Result<PatchPlan> planned = engine.plan(damaged, matchingProfile(),
+                    Arrays.asList(AbiSupport.ARM64_V8A), null, "AA:BB:CC:DD", null);
+            assertTrue(planned.errorMessage(), planned.isOk());
+            assertFalse("некорректный originalApplication нельзя принимать молча",
+                    planned.value().canProceed());
+            assertTrue(planned.value().toText().contains("originalApplication"));
+        }
     }
 
     @Test
@@ -439,5 +510,42 @@ public class PatcherEngineTest {
         assertFalse(patched.isOk());
         assertEquals("APK_CHANGED", patched.errorCode());
         assertFalse(new File(outDir, "changed.apk").exists());
+    }
+
+    private String readZipEntry(File apk, String name) throws Exception {
+        try (ZipFile zip = new ZipFile(apk)) {
+            ZipEntry entry = zip.getEntry(name);
+            assertNotNull(entry);
+            try (java.io.InputStream in = zip.getInputStream(entry)) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+    }
+
+    private File apkWithAdapter(File source, String adapterJson) throws Exception {
+        File target = folder.newFile("adapter-damaged-" + System.nanoTime() + ".apk");
+        try (ZipFile zip = new ZipFile(source);
+             ZipOutputStream out = new ZipOutputStream(new FileOutputStream(target))) {
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry sourceEntry = entries.nextElement();
+                String name = sourceEntry.getName();
+                if (sourceEntry.isDirectory()) {
+                    out.putNextEntry(new ZipEntry(name));
+                    out.closeEntry();
+                    continue;
+                }
+                byte[] content;
+                if (RuntimePayload.ENTRY_ADAPTER.equals(name)) {
+                    content = adapterJson.getBytes(StandardCharsets.UTF_8);
+                } else {
+                    try (java.io.InputStream in = zip.getInputStream(sourceEntry)) {
+                        content = in.readAllBytes();
+                    }
+                }
+                addDeflated(out, name, content);
+            }
+        }
+        return target;
     }
 }

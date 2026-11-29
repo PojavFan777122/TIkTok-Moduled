@@ -86,9 +86,13 @@ public final class RuntimeApplication extends Application {
             Class<?> original = Class.forName(originalClassName, false,
                     getClassLoader() != null ? getClassLoader() : base.getClassLoader());
             Object instance = original.getDeclaredConstructor().newInstance();
-            // attachBaseContext оригинала вызывается явно: без него делегат не
-            // сможет работать с контекстом (PAT-10 — поведение хоста сохраняется).
-            Method attach = Application.class.getDeclaredMethod("attachBaseContext", Context.class);
+            // Application.attach() оригинала вызывается явно: без него делегат
+            // не получает рабочий Context (PAT-10 — поведение хоста сохраняется).
+            // ActivityThread normally calls Application.attach(), not merely
+            // ContextWrapper.attachBaseContext(): the former also initializes
+            // Application's LoadedApk state. Invoke that same framework hook so
+            // the delegated Application receives the complete attach contract.
+            Method attach = Application.class.getDeclaredMethod("attach", Context.class);
             attach.setAccessible(true);
             attach.invoke(instance, base);
             return instance;

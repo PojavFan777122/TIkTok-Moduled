@@ -70,6 +70,10 @@ tasks.register('bundleRuntimeDex') {
     group = 'build'
     description = 'Dexes runtime+Pine+core+module-api into the patcher payload.'
     dependsOn ':runtime:assembleRelease', ':core:jar', ':module-api:jar'
+    // The output is consumed as a payload by the patcher, not as a normal
+    // Gradle artifact. Gradle otherwise sees the generated directory and can
+    // incorrectly keep an old runtime DEX after RuntimeApplication changes.
+    outputs.upToDateWhen { false }
     def outDir = runtimeAssetsDir.map { it.dir('tmoduled') }
     outputs.dir(outDir)
     doLast {
@@ -116,6 +120,13 @@ tasks.register('bundleRuntimeDex') {
                 dependencyJars << classes
             }
         }
+        if (dependencyJars.isEmpty()) {
+            throw new GradleException('Runtime dependency jars не извлечены из: ' + runtimeAars)
+        }
+        def pineClassesJar = dependencyJars.find { it.name == 'core-0.3.0.aar.classes.jar' }
+        if (pineClassesJar == null) {
+            throw new GradleException('Pine classes.jar не добавлен в runtime payload DEX: ' + dependencyJars)
+        }
         // Pine's JNI library is renamed to the project-owned name. The runtime
         // sets PineConfig.libLoader accordingly, while the APK still gets the
         // normal lib/<abi>/ layout that Android extracts for System.loadLibrary.
@@ -133,10 +144,7 @@ tasks.register('bundleRuntimeDex') {
         if (d8Jar == null) {
             throw new GradleException('d8.jar не найден в build-tools SDK: задайте ANDROID_HOME')
         }
-        javaexec {
-            classpath = files(d8Jar)
-            mainClass = 'com.android.tools.r8.D8'
-            args = [
+        def d8Args = [
                     '--output', od.absolutePath,
                     '--lib', sdkJar.absolutePath,
                     '--classpath', sdkJar.absolutePath,
@@ -144,8 +152,12 @@ tasks.register('bundleRuntimeDex') {
                     new File(work, 'classes.jar').absolutePath,
                     coreJar.absolutePath,
                     apiJar.absolutePath
-            ]
-            args.addAll(dependencyJars.collect { it.absolutePath })
+            ] + dependencyJars.collect { it.absolutePath }
+        println "D8_ARGS=" + d8Args
+        javaexec {
+            classpath = files(d8Jar)
+            mainClass = 'com.android.tools.r8.D8'
+            args = d8Args
         }
         def dex = new File(od, 'classes.dex')
         if (!dex.isFile()) {

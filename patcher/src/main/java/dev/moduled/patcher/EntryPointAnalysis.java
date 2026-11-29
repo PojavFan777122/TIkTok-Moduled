@@ -42,12 +42,24 @@ public final class EntryPointAnalysis {
     }
 
     public static EntryPointAnalysis from(ApkAnalysis analysis) {
+        return from(analysis, null);
+    }
+
+    /**
+     * Анализирует точку запуска, используя сохранённое имя Application, если
+     * manifest уже содержит runtime. Это важно при повторном патче: manifest
+     * закономерно указывает на runtime, а adapter.json хранит настоящий класс
+     * хоста.
+     */
+    public static EntryPointAnalysis from(ApkAnalysis analysis,
+                                          String restoredOriginalApplicationName) {
         List<String> notes = new ArrayList<>();
         List<String> permissions = new ArrayList<>();
         // Runtime требует INTERNET только если модули сами обращаются к сети;
         // на старте сеть не используется (RUN-03), поэтому разрешение хоста не
         // расширяется: патч не добавляет новых разрешений.
-        String original = analysis.applicationName;
+        String original = restoredOriginalApplicationName != null
+                ? restoredOriginalApplicationName : analysis.applicationName;
         Strategy strategy;
         if (original == null || original.isEmpty()) {
             strategy = Strategy.INSERT_APPLICATION;

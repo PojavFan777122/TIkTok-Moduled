@@ -3,6 +3,7 @@ package dev.moduled.patcher;
 import com.android.apksig.ApkSigner;
 import com.android.apksig.ApkVerifier;
 import dev.moduled.core.Hashing;
+import dev.moduled.core.JsonParser;
 import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
 import java.io.File;
@@ -109,8 +110,22 @@ public final class PatcherEngine {
                     ? analysis.splitName : apk.getName()) + "): патчится только базовый APK");
         }
 
-        // Точка запуска — по фактическому анализу manifest (PAT-08).
-        EntryPointAnalysis entryPoint = EntryPointAnalysis.from(analysis);
+        // Точка запуска — по фактическому анализу manifest (PAT-08). При
+        // повторном патче manifest уже указывает на runtime, поэтому настоящий
+        // Application восстанавливается из adapter.json. Если метаданные
+        // отсутствуют или повреждены, патч блокируется: молча записывать
+        // RuntimeApplication как originalApplication нельзя.
+        String restoredOriginalApplication = null;
+        if (isRuntimeApplicationName(analysis.applicationName)) {
+            Result<String> restored = originalApplicationFromAdapter(apk);
+            if (!restored.isOk()) {
+                plan.block(restored.errorCode() + ": " + restored.errorMessage());
+            } else {
+                restoredOriginalApplication = restored.value();
+            }
+        }
+        EntryPointAnalysis entryPoint = EntryPointAnalysis.from(
+                analysis, restoredOriginalApplication);
         plan.entryPoint(entryPoint);
         if (entryPoint.strategy == EntryPointAnalysis.Strategy.UNSUPPORTED) {
             plan.block("Точка запуска не определена: manifest не читается");
@@ -127,13 +142,42 @@ public final class PatcherEngine {
         // ABI: оставляем только выбранные и реально присутствующие (PAT-05).
         List<String> keep = AbiSupport.resolve(selectedAbis, analysis.abis);
         if (selectedAbis != null && !selectedAbis.isEmpty() && keep.isEmpty()) {
-            plan.block("Выбранные ABI отсутствуют во входном APK: " + selectedAbis
-                    + ", найдены " + analysis.abis);
+            if (analysis.abis.isEmpty()) {
+                // Хост без native-библиотек: используем выбранные ABI, для которых
+                // есть hook backend в payload, иначе патч соберётся без хуков.
+                keep = new ArrayList<>();
+                for (Integer index : selectedAbis) {
+                    String abi = AbiSupport.name(index);
+                    if (abi != null && payload.nativeLibraries.containsKey(abi)) {
+                        keep.add(abi);
+                    }
+                }
+                if (keep.isEmpty()) {
+                    plan.block("Выбранные ABI отсутствуют во входном APK: " + selectedAbis
+                            + ", найдены " + analysis.abis);
+                } else {
+                    plan.warn("Входной APK не содержит native-библиотек; hook backend "
+                            + "добавлен для выбранных ABI: " + keep);
+                }
+            } else {
+                plan.block("Выбранные ABI отсутствуют во входном APK: " + selectedAbis
+                        + ", найдены " + analysis.abis);
+            }
         }
         if (keep.isEmpty()) {
             keep = new ArrayList<>(analysis.abis);
-            plan.warn("ABI не выбраны: native hook backend берётся для всех найденных "
-                    + keep + ". Лучше выбрать явно (PAT-05).");
+            if (keep.isEmpty()) {
+                // Чисто Java APK: включаем все ABI, которые есть в payload, чтобы
+                // hook backend был доступен на устройстве.
+                keep = new ArrayList<>(payload.nativeLibraries.keySet());
+                if (!keep.isEmpty()) {
+                    plan.warn("Входной APK не содержит native-библиотек; hook backend "
+                            + "добавлен для ABI из payload: " + keep);
+                }
+            } else {
+                plan.warn("ABI не выбраны: native hook backend берётся для всех найденных "
+                        + keep + ". Лучше выбрать явно (PAT-05).");
+            }
         }
         for (String abi : keep) {
             plan.addKeptAbi(abi);
@@ -426,7 +470,8 @@ public final class PatcherEngine {
         adapter.put("targetVersionCode", plan.analysis.versionCode);
         adapter.put("supported", plan.canProceed());
         adapter.put("keptAbis", new ArrayList<>(plan.keptAbis));
-        adapter.put("originalApplication", plan.analysis.applicationName);
+        adapter.put("originalApplication", plan.entryPoint != null
+                ? plan.entryPoint.originalApplicationName : "");
         adapter.put("entryPoint", plan.entryPoint != null
                 ? plan.entryPoint.runtimeClassName : ManifestEditor.RUNTIME_APPLICATION);
         adapter.put("runtimeDexEntry", plan.runtimeDexEntry);
@@ -746,12 +791,18 @@ public final class PatcherEngine {
     /**
      * Выбирает имя runtime DEX. При повторном патче берём имя из собственного
      * adapter.json, чтобы не оставлять старую копию runtime в APK. Для старых
-     * артефактов без этого поля выбирается следующий свободный classesN.dex.
+     * артефактов без этого поля сначала ищется DEX с маркером runtime, а если
+     * его нельзя однозначно определить — выбирается следующий свободный
+     * classesN.dex, чтобы не перезаписать DEX хоста.
      */
     private static String runtimeDexEntry(File apk, List<String> entries) {
         String recorded = recordedRuntimeDexEntry(apk);
         if (recorded != null && entries.contains(recorded)) {
             return recorded;
+        }
+        String detected = runtimeDexEntryWithMarker(apk, entries);
+        if (detected != null) {
+            return detected;
         }
         int max = 0;
         for (String entry : entries) {
@@ -775,33 +826,139 @@ public final class PatcherEngine {
         return next == 1 ? "classes.dex" : "classes" + next + ".dex";
     }
 
+    private static String runtimeDexEntryWithMarker(File apk, List<String> entries) {
+        if (apk == null || entries == null || entries.isEmpty()) {
+            return null;
+        }
+        try (ZipFile zip = new ZipFile(apk)) {
+            Enumeration<? extends ZipEntry> zipEntries = zip.entries();
+            while (zipEntries.hasMoreElements()) {
+                ZipEntry entry = zipEntries.nextElement();
+                String name = entry.getName();
+                if (!entries.contains(name) || !name.matches("classes(?:[2-9][0-9]*|1)?\\.dex")) {
+                    continue;
+                }
+                Result<Boolean> contains = ZipEntrySupport.containsAscii(zip, entry,
+                        ApkAnalyzer.MARKER_RUNTIME_CLASS, Limits.MAX_DEX_BYTES * 4);
+                if (contains.isOk() && contains.value()) {
+                    return name;
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Ниже будет безопасный выбор свободного имени, без перезаписи DEX хоста.
+        }
+        return null;
+    }
+
     private static String recordedRuntimeDexEntry(File apk) {
+        Result<Map<String, Object>> metadata = readAdapterMetadata(apk);
+        if (!metadata.isOk()) {
+            return null;
+        }
+        Object value = metadata.value().get("runtimeDexEntry");
+        if (!(value instanceof String)) {
+            return null;
+        }
+        String entry = (String) value;
+        return entry.matches("classes(?:[2-9][0-9]*|1)?\\.dex") ? entry : null;
+    }
+
+    /**
+     * Читает настоящий Application из metadata предыдущего патча. Пустая
+     * строка допустима: так записывается хост, у которого не было собственного
+     * Application. Отсутствующее поле, null, другой JSON-тип и имя runtime —
+     * ошибки, потому что продолжение патча потеряло бы хост.
+     */
+    private static Result<String> originalApplicationFromAdapter(File apk) {
+        Result<Map<String, Object>> metadata = readAdapterMetadata(apk);
+        if (!metadata.isOk()) {
+            return Result.fail("REPATCH_METADATA", metadata.errorMessage());
+        }
+        Map<String, Object> values = metadata.value();
+        if (!values.containsKey("originalApplication")) {
+            return Result.fail("REPATCH_METADATA",
+                    "В assets/tmoduled/adapter.json отсутствует originalApplication");
+        }
+        Object value = values.get("originalApplication");
+        if (!(value instanceof String)) {
+            return Result.fail("REPATCH_METADATA",
+                    "Поле originalApplication в adapter.json должно быть строкой");
+        }
+        String name = (String) value;
+        if (!isApplicationClassName(name)) {
+            return Result.fail("REPATCH_METADATA",
+                    "Поле originalApplication в adapter.json содержит некорректное имя");
+        }
+        if (isRuntimeApplicationName(name)) {
+            return Result.fail("REPATCH_METADATA",
+                    "originalApplication уже указывает на runtime; настоящий Application потерян");
+        }
+        return Result.ok(name);
+    }
+
+    private static Result<Map<String, Object>> readAdapterMetadata(File apk) {
+        if (apk == null || !apk.isFile()) {
+            return Result.fail("REPATCH_METADATA", "APK недоступен для чтения adapter.json");
+        }
         try (ZipFile zip = new ZipFile(apk)) {
             ZipEntry adapter = zip.getEntry(RuntimePayload.ENTRY_ADAPTER);
             if (adapter == null) {
-                return null;
+                return Result.fail("REPATCH_METADATA",
+                        "В APK отсутствует assets/tmoduled/adapter.json");
             }
             Result<byte[]> bytes = ZipEntrySupport.read(zip, adapter, Limits.MAX_DESCRIPTOR_BYTES);
             if (!bytes.isOk()) {
-                return null;
+                return Result.fail("REPATCH_METADATA",
+                        "adapter.json не читается: " + bytes.errorMessage());
             }
-            String json = new String(bytes.value(), java.nio.charset.StandardCharsets.UTF_8);
-            String marker = "\"runtimeDexEntry\"";
-            int key = json.indexOf(marker);
-            if (key < 0) {
-                return null;
+            Object parsed = JsonParser.parse(new String(bytes.value(),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            if (!(parsed instanceof Map)) {
+                return Result.fail("REPATCH_METADATA",
+                        "Корень adapter.json должен быть JSON-объектом");
             }
-            int colon = json.indexOf(':', key + marker.length());
-            int quote = colon < 0 ? -1 : json.indexOf('\"', colon + 1);
-            int end = quote < 0 ? -1 : json.indexOf('\"', quote + 1);
-            if (quote < 0 || end <= quote) {
-                return null;
+            Map<String, Object> values = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) parsed).entrySet()) {
+                if (!(entry.getKey() instanceof String)) {
+                    return Result.fail("REPATCH_METADATA",
+                            "Ключ adapter.json имеет некорректный тип");
+                }
+                values.put((String) entry.getKey(), entry.getValue());
             }
-            String value = json.substring(quote + 1, end);
-            return value.matches("classes(?:[2-9][0-9]*|1)?\\.dex") ? value : null;
-        } catch (IOException ignored) {
-            return null;
+            return Result.ok(values);
+        } catch (IOException e) {
+            return Result.fail("REPATCH_METADATA",
+                    "Не удалось открыть adapter.json: " + e.getMessage());
+        } catch (RuntimeException e) {
+            return Result.fail("REPATCH_METADATA",
+                    "adapter.json содержит некорректный JSON: " + e.getMessage());
         }
+    }
+
+    private static boolean isRuntimeApplicationName(String name) {
+        return name != null && name.startsWith("dev.moduled.runtime.");
+    }
+
+    private static boolean isApplicationClassName(String name) {
+        if (name == null || name.isEmpty()) {
+            return name != null;
+        }
+        if (name.startsWith(".") && name.length() == 1) {
+            return false;
+        }
+        String candidate = name.startsWith(".") ? name.substring(1) : name;
+        String[] parts = candidate.split("\\.", -1);
+        for (String part : parts) {
+            if (part.isEmpty() || !Character.isJavaIdentifierStart(part.charAt(0))) {
+                return false;
+            }
+            for (int i = 1; i < part.length(); i++) {
+                if (!Character.isJavaIdentifierPart(part.charAt(i))) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static Result<byte[]> readManifest(File apk) {

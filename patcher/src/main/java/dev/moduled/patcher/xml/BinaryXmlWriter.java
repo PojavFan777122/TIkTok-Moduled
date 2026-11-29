@@ -611,7 +611,8 @@ public final class BinaryXmlWriter {
         int offsetsSize = strings.size() * 4;
         int headerSize = 28;
         int stringsStart = headerSize + offsetsSize;
-        int chunkSize = stringsStart + dataSize;
+        int padding = (4 - (dataSize % 4)) % 4;
+        int chunkSize = stringsStart + dataSize + padding;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         writeShort(out, CHUNK_STRING_POOL);
         writeShort(out, headerSize);
@@ -628,6 +629,9 @@ public final class BinaryXmlWriter {
         }
         for (byte[] encodedString : encoded) {
             out.write(encodedString, 0, encodedString.length);
+        }
+        for (int i = 0; i < padding; i++) {
+            out.write(0);
         }
         return out.toByteArray();
     }
