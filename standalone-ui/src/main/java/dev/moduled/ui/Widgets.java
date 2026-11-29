@@ -93,12 +93,18 @@ public final class Widgets {
         return card;
     }
 
+    /**
+     * Внутренний контейнер карточки: сразу добавляется в {@code card}, чтобы
+     * содержимое нельзя было «забыть» подключить (иначе карточка отрисуется
+     * пустой — именно так пропадали блоки настроек).
+     */
     public static LinearLayout content(MaterialCardView card) {
         Context context = card.getContext();
         LinearLayout layout = column(context);
         int horizontal = Md3.dp(context, 18);
         int vertical = Md3.dp(context, 16);
         layout.setPadding(horizontal, vertical, horizontal, vertical);
+        card.addView(layout);
         return layout;
     }
 

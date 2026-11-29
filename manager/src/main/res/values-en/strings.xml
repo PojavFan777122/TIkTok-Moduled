@@ -241,4 +241,19 @@
 
     <!-- Diagnostics: export result -->
     <string name="diagnostics_exported">Report saved</string>
+
+    <!-- Catalog: temporary "Coming soon" placeholder (§13) -->
+    <string name="catalog_soon_subtitle">Coming soon</string>
+    <string name="catalog_soon_eyebrow">Catalog</string>
+    <string name="catalog_soon_title">Coming soon</string>
+    <string name="catalog_soon_body">The catalog screen is temporarily switched off so it cannot get in the way of testing everything else: no network and no file access happens here. Modules can be installed from a file and from the bundled set — that already works.</string>
+    <string name="catalog_soon_available">Already working</string>
+    <string name="catalog_soon_item_file">Installing a module from a file on the Modules screen</string>
+    <string name="catalog_soon_item_bundled">Bundled modules and author key verification</string>
+    <string name="catalog_soon_item_card">Module card, config editor, enabling and disabling</string>
+    <string name="catalog_soon_item_patch">Host patcher and patch reports</string>
+    <string name="catalog_soon_open_modules">Open modules</string>
+    <string name="catalog_soon_about">What the catalog will include</string>
+    <string name="catalog_soon_about_body">A static HTTPS catalog site/catalog.json (schemaVersion 1, ADR-0005): the default address is pinned, fetching happens only on an explicit tap, the cache survives a source error, module IDs are checked for uniqueness and duplicates between sources are resolved by the user.</string>
+    <string name="catalog_soon_site">The catalog website is already published on GitHub Pages (rubcut.github.io/TIkTok-Moduled). While the catalog is off, it does not affect the app.</string>
 </resources>
