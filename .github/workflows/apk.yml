@@ -1,0 +1,95 @@
+name: APK
+
+# Ручная сборка тестового APK: собирает debug-сборки и прикладывает их к
+# prerelease-релизу, чтобы APK можно было скачать обычной ссылкой с GitHub.
+# Автоматически не запускается — только workflow_dispatch (и только с ветки,
+# где включён workflow).
+
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: "Метка сборки (попадёт в имя тега)"
+        required: false
+        default: "test"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_OPTS: >-
+    -Dorg.gradle.parallel=true
+    -Dorg.gradle.caching=true
+    -Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+
+jobs:
+  apk:
+    name: Build test APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install missing SDK packages
+        shell: bash
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(find "$SDK" -name sdkmanager -type f | head -1)"
+          need=0
+          [ -d "$SDK/platforms/android-35" ] || need=1
+          [ -d "$SDK/build-tools/35.0.0" ] || need=1
+          if [ "$need" = "1" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          else
+            echo "platforms;android-35 and build-tools;35.0.0 already installed"
+          fi
+
+      - name: Assemble debug builds
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --stacktrace ciAssembleDebug 2>&1 | tee /tmp/apk-assemble.log
+
+      - name: Collect APKs
+        shell: bash
+        run: |
+          mkdir -p artifacts/apks
+          find . -path '*/build/outputs/apk/*' -name '*.apk' \
+            -exec sh -c 'for f do cp -v "$f" "artifacts/apks/$(basename "$(dirname "$(dirname "$f")")")-$(basename "$f")"; done' sh {} + || true
+          ls -la artifacts/apks
+
+      - name: Publish prerelease with APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ inputs.label }}
+        run: |
+          set -e
+          TAG="apk-$(date -u +%Y%m%d-%H%M%S)-${LABEL:-test}"
+          gh release create "$TAG" artifacts/apks/*.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Тестовый APK ${TAG}" \
+            --notes "Debug-сборка TModules из коммита ${GITHUB_SHA} (ветка ${GITHUB_REF_NAME}).
+
+          Установка: разрешить установку из неизвестных источников, затем открыть APK.
+          Подпись — стандартный debug-ключ, поэтому поверх предыдущей debug-сборки обновление
+          ставится без удаления данных. Для патча хоста приложение само создаёт собственный
+          ключ подписи при первом запуске.
+
+          Это prerelease: сборка не является релизным кандидатом."
+          echo "release: $(gh release view "$TAG" --json url --jq .url)"
