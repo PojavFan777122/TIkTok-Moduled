@@ -14,13 +14,14 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.snackbar.Snackbar;
 import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
 import dev.moduled.manager.AppExecutors;
 import dev.moduled.manager.R;
 import dev.moduled.manager.storage.ModuleStore;
 import dev.moduled.ui.Dialogs;
+import dev.moduled.ui.Motion;
+import dev.moduled.ui.Widgets;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -75,9 +76,11 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
             return false;
         });
         moduleId = getIntent().getStringExtra(EXTRA_MODULE_ID);
+        toolbar.setSubtitle(moduleId);
         draftModel = new ViewModelProvider(this).get(ConfigDraftViewModel.class);
 
         LinearLayout column = scrollContent();
+        column.setPadding(dp(16), dp(8), dp(16), dp(24));
 
         editor = new EditText(this);
         editor.setTypeface(Typeface.MONOSPACE);
@@ -111,35 +114,30 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
             }
         });
         editor.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
-        MaterialCardView editorSurface = new MaterialCardView(this);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(360)));
+        MaterialCardView editorSurface = Widgets.card(this);
         editorSurface.setCardBackgroundColor(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainerLow));
-        editorSurface.setRadius(dp(12));
-        editorSurface.setCardElevation(0);
-        editorSurface.setStrokeColor(themeColor(
-                com.google.android.material.R.attr.colorOutlineVariant));
-        editorSurface.setStrokeWidth(dp(1));
-        editorSurface.setUseCompatPadding(false);
+                com.google.android.material.R.attr.colorSurfaceContainerLowest));
         editorSurface.addView(editor);
-        LinearLayout.LayoutParams editorSurfaceParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        editorSurfaceParams.bottomMargin = dp(12);
-        column.addView(editorSurface, editorSurfaceParams);
+        column.addView(editorSurface, Widgets.matchWidth(this, 12));
         android.widget.TextView note = body(getString(R.string.editor_module_note));
         note.setTextColor(themeColor(
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         note.setPadding(dp(4), dp(4), dp(4), dp(12));
         column.addView(note);
 
-        LinearLayout importExport = new LinearLayout(this);
-        importExport.setOrientation(LinearLayout.HORIZONTAL);
-        importExport.addView(secondaryAction(R.string.editor_import, v -> pickImport()));
-        importExport.addView(secondaryAction(R.string.editor_export, v -> pickExport()));
-        LinearLayout.LayoutParams importExportParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        importExportParams.topMargin = dp(4);
-        column.addView(importExport, importExportParams);
+        LinearLayout importExport = Widgets.row(this);
+        importExport.addView(Widgets.outlinedButton(this, getString(R.string.editor_import),
+                        v -> pickImport()),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        MaterialButton export = Widgets.outlinedButton(this,
+                getString(R.string.editor_export), v -> pickExport());
+        LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        exportParams.leftMargin = dp(8);
+        importExport.addView(export, exportParams);
+        column.addView(importExport, Widgets.matchWidth(this, 8));
+        revealContent(column);
 
         // CFG-08: системное «Назад» не теряет изменения одним нажатием.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -160,24 +158,6 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
             pendingRestore = savedInstanceState.getString(ConfigDraftViewModel.STATE_DRAFT, "");
         }
         load();
-    }
-
-    private MaterialButton secondaryAction(int label, android.view.View.OnClickListener listener) {
-        ContextThemeWrapper buttonContext = new ContextThemeWrapper(
-                this, R.style.Theme_Moduled);
-        MaterialButton action = new MaterialButton(buttonContext, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        action.setText(label);
-        action.setMinHeight(dp(52));
-        action.setInsetTop(0);
-        action.setInsetBottom(0);
-        action.setCornerRadius(dp(12));
-        action.setOnClickListener(listener);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        params.setMargins(dp(4), 0, dp(4), dp(8));
-        action.setLayoutParams(params);
-        return action;
     }
 
     @Override
@@ -240,7 +220,7 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
             }
             AppExecutors.get().main(() -> {
                 draftModel.markSaved(text);
-                Snackbar.make(editor, R.string.editor_saved, Snackbar.LENGTH_LONG).show();
+                snack(getString(R.string.editor_saved));
             });
         });
     }

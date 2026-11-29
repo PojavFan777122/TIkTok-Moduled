@@ -36,6 +36,8 @@ import dev.moduled.patcher.SigningKeys;
 import dev.moduled.patcher.SigningProfile;
 import dev.moduled.ui.Clipboard;
 import dev.moduled.ui.Dialogs;
+import dev.moduled.ui.Motion;
+import dev.moduled.ui.Widgets;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -146,6 +148,7 @@ public final class PatcherActivity extends BaseScreenActivity {
 
         initializeDefaultSigningKey();
         AppExecutors.get().background(this::preparePayload);
+        revealContent(column);
     }
 
     @Override
@@ -173,57 +176,31 @@ public final class PatcherActivity extends BaseScreenActivity {
     }
 
     private LinearLayout addPatcherSection(String heading) {
-        MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(themeColor(
-                com.google.android.material.R.attr.colorSurfaceContainerLow));
-        card.setStrokeColor(themeColor(
-                com.google.android.material.R.attr.colorOutlineVariant));
-        card.setStrokeWidth(dp(1));
-        card.setRadius(dp(12));
-        card.setCardElevation(0);
-        card.setUseCompatPadding(false);
-        card.setContentPadding(dp(16), dp(12), dp(16), dp(12));
-
-        LinearLayout section = new LinearLayout(this);
-        section.setOrientation(LinearLayout.VERTICAL);
-        TextView sectionTitle = title(heading);
-        sectionTitle.setPadding(0, 0, 0, dp(8));
-        section.addView(sectionTitle);
-        card.addView(section, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardParams.bottomMargin = dp(12);
-        column.addView(card, cardParams);
+        MaterialCardView card = Widgets.card(this);
+        LinearLayout section = Widgets.column(this);
+        int padding = dp(16);
+        section.setPadding(padding, dp(14), padding, dp(10));
+        section.addView(Widgets.title(this, heading), Widgets.matchWidth(this, 8));
+        card.addView(section);
+        column.addView(card, Widgets.matchWidth(this, 14));
         return section;
     }
 
     private MaterialButton patcherFilledButton(String text, View.OnClickListener onClick) {
-        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Filled, text, onClick);
+        MaterialButton button = Widgets.filledButton(this, text, onClick);
+        button.setLayoutParams(Widgets.matchWidth(this, 10));
+        return button;
     }
 
     private MaterialButton patcherOutlinedButton(String text, View.OnClickListener onClick) {
-        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Outlined, text, onClick);
+        MaterialButton button = Widgets.outlinedButton(this, text, onClick);
+        button.setLayoutParams(Widgets.matchWidth(this, 10));
+        return button;
     }
 
     private MaterialButton patcherTextButton(String text, View.OnClickListener onClick) {
-        return patcherButton(R.style.ThemeOverlay_Moduled_Button_Text, text, onClick);
-    }
-
-    private MaterialButton patcherButton(int themeOverlay, String text,
-                                         View.OnClickListener onClick) {
-        ContextThemeWrapper context = new ContextThemeWrapper(this, themeOverlay);
-        MaterialButton button = new MaterialButton(context, null,
-                com.google.android.material.R.attr.materialButtonStyle);
-        button.setText(text);
-        button.setAllCaps(false);
-        button.setMinHeight(dp(52));
-        button.setOnClickListener(onClick);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(8);
-        button.setLayoutParams(params);
+        MaterialButton button = Widgets.textButton(this, text, onClick);
+        button.setLayoutParams(Widgets.matchWidth(this, 8));
         return button;
     }
 
@@ -920,15 +897,7 @@ public final class PatcherActivity extends BaseScreenActivity {
 
         ReportSection(String heading, String reportText, String clipboardLabel) {
             this.heading = heading;
-            card = new MaterialCardView(PatcherActivity.this);
-            card.setCardBackgroundColor(themeColor(
-                    com.google.android.material.R.attr.colorSurfaceContainerLow));
-            card.setStrokeColor(themeColor(
-                    com.google.android.material.R.attr.colorOutlineVariant));
-            card.setStrokeWidth(dp(1));
-            card.setRadius(dp(12));
-            card.setCardElevation(0);
-            card.setUseCompatPadding(false);
+            card = Widgets.card(PatcherActivity.this);
             card.setContentPadding(dp(8), dp(4), dp(8), dp(8));
 
             LinearLayout inner = new LinearLayout(PatcherActivity.this);
@@ -973,9 +942,9 @@ public final class PatcherActivity extends BaseScreenActivity {
 
         private void setExpanded(boolean expanded) {
             this.expanded = expanded;
-            details.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            Motion.toggleExpanded(details, expanded);
             if (copy != null) {
-                copy.setVisibility(expanded ? View.VISIBLE : View.GONE);
+                Motion.setVisibleAnimated(copy, expanded);
             }
             toggle.setSelected(expanded);
             toggle.setText(getString(expanded

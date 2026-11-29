@@ -208,4 +208,37 @@
     <string name="catalog_empty_search_title">Nothing found</string>
     <string name="catalog_empty_search_body">Try another query: search covers ID, name and description.</string>
     <string name="catalog_clear_search">Reset query</string>
+
+    <!-- Module card: refreshed labels -->
+    <string name="card_loading">Loading the module card…</string>
+    <string name="card_details_eyebrow">Details</string>
+    <string name="card_version_label">Version</string>
+    <string name="card_version_value">%1$s (versionCode %2$d)</string>
+    <string name="card_source_label">Source</string>
+    <string name="card_trust_label">Trust</string>
+    <string name="card_size_label">Config size</string>
+    <string name="card_open_errors">Show</string>
+    <string name="card_close_errors">Hide</string>
+    <string name="action_retry">Retry</string>
+
+    <!-- Settings: refreshed labels -->
+    <string name="settings_subtitle">Theme, logs and data</string>
+    <string name="settings_version">Version 0.1.0 · apiVersion 1</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_note">Dynamic colors are available on Android 12+. The MD3 baseline palette is used otherwise.</string>
+    <string name="settings_privacy_eyebrow">Privacy</string>
+    <string name="settings_privacy_note">The level controls what reaches the logs. Passwords, keys and tokens are never written.</string>
+
+    <!-- Access: refreshed labels -->
+    <string name="access_warning_title">Protection boundary</string>
+    <string name="access_legend">Three different things: module capabilities, host permissions and the manifest patch — none replaces another.</string>
+    <string name="access_eyebrow_host">Host</string>
+    <string name="access_eyebrow_module">Modules</string>
+    <string name="access_eyebrow_patch">Patch</string>
+    <string name="access_no_modules">No modules installed</string>
+    <string name="access_show_diff">Show manifest diff</string>
+    <string name="access_hide_diff">Hide manifest diff</string>
+
+    <!-- Diagnostics: export result -->
+    <string name="diagnostics_exported">Report saved</string>
 </resources>

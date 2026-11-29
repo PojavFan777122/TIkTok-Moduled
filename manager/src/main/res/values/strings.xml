@@ -232,4 +232,37 @@
     <string name="catalog_empty_search_title">Ничего не найдено</string>
     <string name="catalog_empty_search_body">Попробуйте другой запрос: поиск идёт по ID, названию и описанию.</string>
     <string name="catalog_clear_search">Сбросить запрос</string>
+
+    <!-- Карточка модуля: обновлённые подписи -->
+    <string name="card_loading">Загрузка карточки модуля…</string>
+    <string name="card_details_eyebrow">Сведения</string>
+    <string name="card_version_label">Версия</string>
+    <string name="card_version_value">%1$s (versionCode %2$d)</string>
+    <string name="card_source_label">Источник</string>
+    <string name="card_trust_label">Доверие</string>
+    <string name="card_size_label">Размер конфига</string>
+    <string name="card_open_errors">Показать</string>
+    <string name="card_close_errors">Скрыть</string>
+    <string name="action_retry">Повторить</string>
+
+    <!-- Настройки: обновлённые подписи -->
+    <string name="settings_subtitle">Тема, журналы и данные</string>
+    <string name="settings_version">Версия 0.1.0 · apiVersion 1</string>
+    <string name="settings_appearance">Оформление</string>
+    <string name="settings_theme_note">Динамические цвета доступны на Android 12+. Без них используется базовая палитра MD3.</string>
+    <string name="settings_privacy_eyebrow">Приватность</string>
+    <string name="settings_privacy_note">Уровень влияет на то, что попадает в журналы. Пароли, ключи и токены не пишутся никогда.</string>
+
+    <!-- Доступы: обновлённые подписи -->
+    <string name="access_warning_title">Граница защиты</string>
+    <string name="access_legend">Три разных понятия: возможности модуля, разрешения хоста и патч manifest — они не заменяют друг друга.</string>
+    <string name="access_eyebrow_host">Хост</string>
+    <string name="access_eyebrow_module">Модули</string>
+    <string name="access_eyebrow_patch">Патч</string>
+    <string name="access_no_modules">Модули не установлены</string>
+    <string name="access_show_diff">Показать diff manifest</string>
+    <string name="access_hide_diff">Скрыть diff manifest</string>
+
+    <!-- Диагностика: результат экспорта -->
+    <string name="diagnostics_exported">Отчёт сохранён</string>
 </resources>

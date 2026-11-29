@@ -8,7 +8,7 @@ import android.animation.ValueAnimator;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.LayoutTransition;
+import android.animation.LayoutTransition;
 import android.view.animation.PathInterpolator;
 import android.widget.TextView;
 
