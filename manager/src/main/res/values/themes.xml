@@ -59,7 +59,6 @@
         <item name="materialButtonStyle">@style/Widget.Moduled.Button</item>
         <item name="materialSwitchStyle">@style/Widget.Moduled.Switch</item>
         <item name="radioButtonStyle">@style/Widget.Moduled.RadioButton</item>
-        <item name="materialToolbarStyle">@style/Widget.Moduled.Toolbar</item>
 
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
