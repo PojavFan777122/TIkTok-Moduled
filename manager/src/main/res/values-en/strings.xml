@@ -288,4 +288,6 @@
     <string name="patcher_unknown_sources">Allow TModules to install unknown apps</string>
     <string name="patcher_installer_missing">System APK installer is unavailable — open the file manually</string>
     <string name="patcher_payload_ready">Runtime payload is ready</string>
+
+    <string name="patcher_error_apk_corrupt">The APK is damaged: one of its entries cannot be read even sequentially. Download the file again and retry.</string>
 </resources>

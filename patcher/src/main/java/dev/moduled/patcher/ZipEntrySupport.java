@@ -19,6 +19,7 @@ final class ZipEntrySupport {
     static final long MAX_APK_UNPACKED_BYTES = 4 * dev.moduled.core.Limits.MAX_APK_FILE_BYTES;
     static final int MAX_APK_ENTRIES = 100_000;
     static final long MAX_ENTRY_NAME_CHARS = 8L * 1024 * 1024;
+    private static final long MAX_TOLERANT_BUFFER = 96L * 1024 * 1024;
     private static final int BUFFER_SIZE = 64 * 1024;
     private static final OutputStream DISCARD = new OutputStream() {
         @Override
@@ -59,7 +60,7 @@ final class ZipEntrySupport {
         } catch (IOException e) {
             Result<byte[]> recovered = recoveredBytes(zip, entry, out, limit, budgetSnapshot,
                     budget, unreadable(entry, e));
-            return recovered.isOk() ? recovered : unreadable(entry, e);
+            return recovered.isOk() ? recovered : corrupt(zip, entry, e);
         }
     }
 
@@ -94,7 +95,7 @@ final class ZipEntrySupport {
             if (budget != null) {
                 budget.rewind(budgetSnapshot);
             }
-            return Result.fail(copied.errorCode(), copied.errorMessage());
+            return corrupt(zip, entry, null);
         } catch (IOException e) {
             if (budget != null) {
                 budget.rewind(budgetSnapshot);
@@ -106,7 +107,7 @@ final class ZipEntrySupport {
             if (budget != null) {
                 budget.rewind(budgetSnapshot);
             }
-            return unreadable(entry, e);
+            return corrupt(zip, entry, e);
         }
     }
 
@@ -206,14 +207,26 @@ final class ZipEntrySupport {
         }
         if (knownTolerant(zip, entry)) {
             // Запись уже помечена как «нестандартно упакованная» на этапе анализа:
-            // читаем её сразу по локальному заголовку, чтобы не записать в
-            // выходной APK половину данных.
-            Result<Long> recovered = transferRecovered(zip, entry, out, limit, budget);
-            if (recovered != null && recovered.isOk()) {
-                return Result.ok(null);
+            // читаем её в буфер целиком, чтобы в выходной APK не попала половина
+            // данных при неудачном восстановлении.
+            long declared = entry.getSize();
+            if (declared > MAX_TOLERANT_BUFFER) {
+                return Result.fail("APK_ENTRY_TOO_LARGE",
+                        "Запись " + entry.getName() + " слишком велика для совместимого чтения: "
+                                + declared + " байт");
             }
-            return Result.fail("APK_ENTRY_UNREADABLE",
-                    details(entry) + ": запись не читается повторно");
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream(initialCapacity(entry));
+            Result<Long> recovered = transferRecovered(zip, entry, buffer, limit, budget);
+            if (recovered == null || !recovered.isOk()) {
+                return corrupt(zip, entry, null);
+            }
+            try {
+                out.write(buffer.toByteArray());
+            } catch (IOException e) {
+                return Result.fail("REPACK_FAILED",
+                        "Не удалось записать запись " + entry.getName() + ": " + e.getMessage());
+            }
+            return Result.ok(null);
         }
         long budgetSnapshot = budget == null ? 0L : budget.snapshot();
         try (InputStream in = zip.getInputStream(entry)) {
@@ -588,16 +601,44 @@ final class ZipEntrySupport {
     }
 
     /**
-     * Пробует прочитать запись по локальному заголовку. Возвращает {@code null},
-     * если восстановить данные нельзя (файл действительно повреждён).
+     * Пробует прочитать запись в обход центрального каталога: сначала по
+     * локальному заголовку, затем последовательным проходом {@link ZipInputStream}
+     * (он не доверяет размерам из каталога и доходит до естественного конца
+     * deflate-потока). Возвращает {@code null}, если данные действительно
+     * повреждены.
      */
     private static Result<Long> transferRecovered(ZipFile zip, ZipEntry entry, OutputStream out,
                                                   long limit, ExpansionBudget budget) {
         File file = new File(zip.getName());
         long[] location = locate(file, entry.getName());
-        if (location == null) {
-            return null;
+        long budgetSnapshot = budget == null ? 0L : budget.snapshot();
+        if (location != null) {
+            Result<Long> local = transferByLocalHeader(file, entry, location, out, limit, budget);
+            if (local != null && local.isOk()) {
+                markTolerant(zip, entry);
+                return local;
+            }
+            if (local != null && "APK_ENTRY_TOO_LARGE".equals(local.errorCode())) {
+                return local;
+            }
+            if (budget != null) {
+                budget.rewind(budgetSnapshot);
+            }
         }
+        Result<Long> sequential = transferSequential(file, entry, out, limit, budget);
+        if (sequential != null && sequential.isOk()) {
+            markTolerant(zip, entry);
+            return sequential;
+        }
+        if (budget != null) {
+            budget.rewind(budgetSnapshot);
+        }
+        return null;
+    }
+
+    private static Result<Long> transferByLocalHeader(File file, ZipEntry entry, long[] location,
+                                                      OutputStream out, long limit,
+                                                      ExpansionBudget budget) {
         long declared = entry.getSize();
         if (declared > limit) {
             return Result.fail("APK_ENTRY_TOO_LARGE",
@@ -645,8 +686,93 @@ final class ZipEntrySupport {
         } else if (declared >= 0 && declared != total) {
             return null;
         }
-        markTolerant(zip, entry);
         return Result.ok(total);
+    }
+
+    /**
+     * Последовательное чтение записи через {@link ZipInputStream}: размеры из
+     * центрального каталога игнорируются, поэтому такой проход спасает APK,
+     * пересобранные «редакторами», которые пишут неверный compressedSize.
+     */
+    private static Result<Long> transferSequential(File file, ZipEntry entry, OutputStream out,
+                                                   long limit, ExpansionBudget budget) {
+        long declared = entry.getSize();
+        if (declared > limit) {
+            return Result.fail("APK_ENTRY_TOO_LARGE",
+                    "Запись " + entry.getName() + " больше " + limit + " байт");
+        }
+        CRC32 crc = new CRC32();
+        byte[] buffer = new byte[BUFFER_SIZE];
+        long total = 0;
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(
+                new java.io.BufferedInputStream(new java.io.FileInputStream(file), BUFFER_SIZE))) {
+            java.util.zip.ZipEntry current;
+            while ((current = in.getNextEntry()) != null) {
+                if (!current.getName().equals(entry.getName())) {
+                    continue;
+                }
+                while (true) {
+                    int read;
+                    try {
+                        read = in.read(buffer);
+                    } catch (IOException e) {
+                        return null;
+                    }
+                    if (read == -1) {
+                        break;
+                    }
+                    if (read == 0) {
+                        continue;
+                    }
+                    total += read;
+                    if (total > limit) {
+                        return Result.fail("APK_ENTRY_TOO_LARGE",
+                                "Запись " + entry.getName() + " больше " + limit + " байт");
+                    }
+                    Result<Void> withinBudget = budget == null
+                            ? Result.ok(null) : budget.consume(read, entry);
+                    if (!withinBudget.isOk()) {
+                        return Result.fail(withinBudget.errorCode(),
+                                withinBudget.errorMessage());
+                    }
+                    crc.update(buffer, 0, read);
+                    try {
+                        out.write(buffer, 0, read);
+                    } catch (IOException e) {
+                        return Result.fail("REPACK_FAILED",
+                                "Не удалось записать запись " + entry.getName()
+                                        + ": " + e.getMessage());
+                    }
+                }
+                if (entry.getCrc() >= 0) {
+                    if (entry.getCrc() != crc.getValue()) {
+                        return null;
+                    }
+                } else if (declared >= 0 && declared != total) {
+                    return null;
+                }
+                return Result.ok(total);
+            }
+        } catch (IOException e) {
+            return null;
+        }
+        return null;
+    }
+
+    private static <T> Result<T> corrupt(ZipFile zip, ZipEntry entry, IOException error) {
+        String reason = error == null || error.getMessage() == null
+                ? "" : " (" + error.getMessage() + ")";
+        // Диагностика для отчёта: совпадают ли размеры в каталоге и в локальном
+        // заголовке. Это позволяет отличить «нестандартную упаковку» от
+        // реального повреждения файла.
+        long[] location = locate(new File(zip.getName()), entry.getName());
+        String local = location == null
+                ? "локальный заголовок не найден"
+                : "локальный заголовок: сжато " + location[1] + " байт";
+        return Result.fail("APK_ENTRY_CORRUPT", details(entry)
+                + ": запись не читается ни по центральному каталогу, ни последовательным"
+                + " проходом — файл повреждён; " + local + ", каталог: сжато "
+                + entry.getCompressedSize() + " байт" + reason);
     }
 
     private static Result<byte[]> recoveredBytes(ZipFile zip, ZipEntry entry,

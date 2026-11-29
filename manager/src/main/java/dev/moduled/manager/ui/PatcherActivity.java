@@ -89,6 +89,7 @@ public final class PatcherActivity extends BaseScreenActivity {
     private String lastStage = "";
     private int progressValue;
     private boolean busy;
+    private boolean progressActive;
 
     private File selectedApk;
     private ApkAnalysis analysis;
@@ -162,6 +163,7 @@ public final class PatcherActivity extends BaseScreenActivity {
     }
 
     private void showProgress() {
+        progressActive = true;
         progressValue = 0;
         lastStage = "";
         progressBar.setProgressCompat(0, false);
@@ -677,11 +679,13 @@ public final class PatcherActivity extends BaseScreenActivity {
         }
         selectedApk = null;
         analysis = null;
+        progressActive = false;
         final int generation = ++apkSelectionGeneration;
         patchGeneration++;
         patchFab.setVisibility(View.GONE);
         setBusy(false);
         resetLog();
+        progressCard.setVisibility(View.INVISIBLE);
         AppExecutors.get().background(() -> {
             File work = new File(app().storageRoot(), "patcher-input");
             if (!work.isDirectory() && !work.mkdirs()) {
@@ -941,28 +945,22 @@ public final class PatcherActivity extends BaseScreenActivity {
         String technical = code == null || code.isEmpty()
                 ? detail : code + (detail == null || detail.isEmpty() ? "" : ": " + detail);
         appendLog("ОШИБКА: " + technical);
-        freezeProgressWithError();
-        showErrorCard(summary, technical);
-        setStatusCardVisible();
-        if (progressCard.getVisibility() != View.VISIBLE) {
-            progressCard.setVisibility(View.VISIBLE);
-            Motion.riseIn(progressCard, 0L);
+        if (progressActive) {
+            // Ошибка во время патча: полоса замирает на достигнутом проценте.
+            freezeProgressWithError();
+        } else if (progressCard != null) {
+            // Ошибка анализа/выбора файла: прогресса ещё нет, полосу не показываем.
+            progressCard.setVisibility(View.INVISIBLE);
         }
-    }
-
-    private void setStatusCardVisible() {
-        // Карточка уже вставлена showErrorCard(); прокручиваем к ней.
-        column.post(() -> {
-            View first = statusHost.getChildAt(0);
-            if (first != null) {
-                first.requestFocus();
-            }
-        });
+        showErrorCard(summary, technical);
     }
 
     private String localizedErrorSummary(String code) {
         if ("APK_CHANGED".equals(code)) {
             return getString(R.string.patcher_error_apk_changed);
+        }
+        if ("APK_ENTRY_CORRUPT".equals(code)) {
+            return getString(R.string.patcher_error_apk_corrupt);
         }
         if ("APK_ENTRY_UNREADABLE".equals(code)
                 || "APK_UNSUPPORTED_COMPRESSION".equals(code)) {

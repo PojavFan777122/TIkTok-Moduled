@@ -312,4 +312,6 @@
     <string name="patcher_unknown_sources">Разрешите TModules установку из неизвестных источников</string>
     <string name="patcher_installer_missing">Системный установщик APK недоступен — файл можно открыть вручную</string>
     <string name="patcher_payload_ready">Полезная нагрузка runtime готова</string>
+
+    <string name="patcher_error_apk_corrupt">APK повреждён: одна из записей не читается даже при последовательном чтении. Скачайте файл заново из источника и повторите.</string>
 </resources>
