@@ -256,4 +256,36 @@
     <string name="catalog_soon_about">What the catalog will include</string>
     <string name="catalog_soon_about_body">A static HTTPS catalog site/catalog.json (schemaVersion 1, ADR-0005): the default address is pinned, fetching happens only on an explicit tap, the cache survives a source error, module IDs are checked for uniqueness and duplicates between sources are resolved by the user.</string>
     <string name="catalog_soon_site">The catalog website is already published on GitHub Pages (rubcut.github.io/TIkTok-Moduled). While the catalog is off, it does not affect the app.</string>
+
+    <!-- Patcher: new MD3 "action + flow" layout -->
+    <string name="patcher_fab_pick">Pick APK</string>
+    <string name="patcher_fab_patch">Patch</string>
+    <string name="patcher_progress_title">Progress</string>
+    <string name="patcher_progress_idle">Waiting for an APK</string>
+    <string name="patcher_progress_started">Starting…</string>
+    <string name="patcher_stopped_at">Stopped at %1$d%%</string>
+    <string name="patcher_log_title">Log</string>
+    <string name="patcher_log_empty">The log is empty: pick an APK with the “+” button.</string>
+    <string name="patcher_intro_eyebrow">Patcher</string>
+    <string name="patcher_intro_title">Three steps</string>
+    <string name="patcher_intro_step1">Tap “+” in the bottom-left corner and pick the host APK.</string>
+    <string name="patcher_intro_step2">After analysis a check button appears next to it and starts the patch.</string>
+    <string name="patcher_intro_step3">The result is signed and can be installed right from this screen.</string>
+    <string name="patcher_analysis_eyebrow">Analysis</string>
+    <string name="patcher_analysis_title">APK analyzed</string>
+    <string name="patcher_info_package">Package ID</string>
+    <string name="patcher_info_version">Version</string>
+    <string name="patcher_info_abi">ABI</string>
+    <string name="patcher_info_size">Size</string>
+    <string name="patcher_info_output">File</string>
+    <string name="patcher_info_sha256">SHA-256</string>
+    <string name="patcher_details_show">Show details</string>
+    <string name="patcher_details_hide">Hide details</string>
+    <string name="patcher_copy_error">Copy</string>
+    <string name="patcher_copy_path">Copy path</string>
+    <string name="patcher_install">Install</string>
+    <string name="patcher_ready_to_install">APK is ready to install</string>
+    <string name="patcher_unknown_sources">Allow TModules to install unknown apps</string>
+    <string name="patcher_installer_missing">System APK installer is unavailable — open the file manually</string>
+    <string name="patcher_payload_ready">Runtime payload is ready</string>
 </resources>

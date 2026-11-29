@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Пути, которые менеджер отдаёт установщику пакетов через FileProvider:
+  опубликованный APK лежит в общей папке tmoduled или в app-specific каталоге.
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path name="tmoduled_public" path="tmoduled/" />
+    <external-files-path name="tmoduled_external" path="tmoduled/" />
+    <files-path name="tmoduled_internal" path="tmoduled/" />
+</paths>

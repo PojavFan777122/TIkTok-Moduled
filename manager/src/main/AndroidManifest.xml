@@ -4,6 +4,9 @@
     <!-- Каталог и репозитории: сеть нужна только по явному действию пользователя (§13.2). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Установка готового APK из патчера: файл отдаётся установщику через FileProvider. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!--
       Мост менеджер ↔ runtime (ТЗ §20.1): signature-permission, поэтому доступ
       получает только приложение с тем же сертификатом.
@@ -55,6 +58,17 @@
             android:label="@string/screen_diagnostics" />
         <activity android:name=".ui.SettingsActivity" android:exported="false"
             android:label="@string/screen_settings" />
+
+        <!-- Опубликованный APK отдаётся системному установщику по content:// URI. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!--
           Мост: exported с signature-permission. Чувствительные операции

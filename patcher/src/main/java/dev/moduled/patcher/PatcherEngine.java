@@ -42,6 +42,20 @@ import java.util.zip.ZipOutputStream;
  */
 public final class PatcherEngine {
 
+    /**
+     * Обратный вызов прогресса: 0..100 и человекочитаемое имя этапа. Вызывается
+     * из рабочего потока, поэтому UI обязан переключаться на main-поток сам.
+     */
+    public interface ProgressListener {
+        void onProgress(int percent, String stage);
+    }
+
+    private static void report(ProgressListener listener, int percent, String stage) {
+        if (listener != null) {
+            listener.onProgress(Math.max(0, Math.min(100, percent)), stage);
+        }
+    }
+
     private static final long MAX_MANIFEST_BYTES = 4L * 1024 * 1024;
 
     /** Префикс записи runtime DEX в патченном APK (PAT-05). */
@@ -224,18 +238,28 @@ public final class PatcherEngine {
     public Result<PatchOutcome> patch(PatchPlan plan, File apk, File keyDirectory,
                                       String keyAlias, String outputName,
                                       File outputDirectory) {
-        return patchInternal(plan, apk, keyDirectory, keyAlias, null, outputName, outputDirectory);
+        return patchInternal(plan, apk, keyDirectory, keyAlias, null, outputName, outputDirectory,
+                null);
     }
 
     /** Signs the patched APK with a key already unlocked by the caller. */
     public Result<PatchOutcome> patch(PatchPlan plan, File apk, SigningKeys.Loaded signingKey,
                                       String outputName, File outputDirectory) {
-        return patchInternal(plan, apk, null, null, signingKey, outputName, outputDirectory);
+        return patch(plan, apk, signingKey, outputName, outputDirectory, null);
+    }
+
+    /** Same as above, but reports coarse progress so the UI can show a real bar. */
+    public Result<PatchOutcome> patch(PatchPlan plan, File apk, SigningKeys.Loaded signingKey,
+                                      String outputName, File outputDirectory,
+                                      ProgressListener progress) {
+        return patchInternal(plan, apk, null, null, signingKey, outputName, outputDirectory,
+                progress);
     }
 
     private Result<PatchOutcome> patchInternal(PatchPlan plan, File apk, File keyDirectory,
                                                String keyAlias, SigningKeys.Loaded suppliedKey,
-                                               String outputName, File outputDirectory) {
+                                               String outputName, File outputDirectory,
+                                               ProgressListener progress) {
         PatchOutcome.Builder outcome = PatchOutcome.builder()
                 .packageId(plan.targetPackageId)
                 .repatch(plan.repatch)
@@ -251,6 +275,7 @@ public final class PatcherEngine {
             return Result.ok(outcome.build());
         }
 
+        report(progress, 3, "Проверка входного APK");
         Result<Void> unchanged = verifyInputSnapshot(plan, apk);
         if (!unchanged.isOk()) {
             return Result.fail(unchanged.errorCode(), unchanged.errorMessage());
@@ -276,8 +301,9 @@ public final class PatcherEngine {
             outcome.addManifestDiff(ManifestEditor.diffText(edit.value().changes));
 
             byte[] adapterJson = buildAdapterJson(plan);
+            report(progress, 8, "Упаковка APK");
             Result<Void> repacked = repack(apk, unsigned, edit.value().manifestBytes, plan,
-                    adapterJson);
+                    adapterJson, progress);
             if (!repacked.isOk()) {
                 return Result.fail(repacked.errorCode(), repacked.errorMessage());
             }
@@ -300,17 +326,20 @@ public final class PatcherEngine {
             if (!key.isOk()) {
                 return Result.fail(key.errorCode(), key.errorMessage());
             }
+            report(progress, 82, "Подпись APK");
             Result<Void> signResult = sign(unsigned, signed, key.value());
             if (!signResult.isOk()) {
                 return Result.fail(signResult.errorCode(), signResult.errorMessage());
             }
             outcome.signatureFingerprint(key.value().fingerprint);
 
+            report(progress, 90, "Проверка подписи и структуры");
             Result<Void> verified = verify(signed, plan, edit.value().manifestBytes.length);
             if (!verified.isOk()) {
                 return Result.fail(verified.errorCode(), verified.errorMessage());
             }
 
+            report(progress, 96, "Публикация результата");
             if (!outputDirectory.isDirectory() && !outputDirectory.mkdirs()) {
                 return Result.fail("PATCH_NO_OUTDIR",
                         "Не удалось создать каталог публикации: " + outputDirectory);
@@ -334,6 +363,7 @@ public final class PatcherEngine {
             outcome.output(published)
                     .sizeBytes(published.length())
                     .sha256(publishedHash);
+            report(progress, 100, "Готово");
             return Result.ok(outcome.build());
         } catch (IOException | RuntimeException e) {
             return Result.fail("PATCH_FAILED",
@@ -374,7 +404,7 @@ public final class PatcherEngine {
     }
 
     private Result<Void> repack(File apk, File target, byte[] manifestBytes, PatchPlan plan,
-                                byte[] adapterJson) {
+                                byte[] adapterJson, ProgressListener progress) {
         List<String> excluded = plan.excludedEntries;
         List<String> keptAbis = plan.keptAbis;
         try (ZipFile source = new ZipFile(apk);
@@ -382,11 +412,21 @@ public final class PatcherEngine {
             ZipEntrySupport.ExpansionBudget budget = new ZipEntrySupport.ExpansionBudget(
                     ZipEntrySupport.MAX_APK_UNPACKED_BYTES);
             Enumeration<? extends ZipEntry> entries = source.entries();
+            int totalEntries = Math.max(1, source.size());
+            int processed = 0;
+            int lastPercent = -1;
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
                 if (entry.isDirectory()) {
                     continue;
+                }
+                // Полоса заполняется по реальному числу записей: 8..80 %.
+                processed++;
+                int percent = 8 + (int) (72L * processed / totalEntries);
+                if (percent != lastPercent) {
+                    lastPercent = percent;
+                    report(progress, percent, "Упаковка записей: " + processed + "/" + totalEntries);
                 }
                 // Прежняя подпись снимается: файл подписывается заново (PAT-07).
                 if (isSignatureBlock(name)) {
