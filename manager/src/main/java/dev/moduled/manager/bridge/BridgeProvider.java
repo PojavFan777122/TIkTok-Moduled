@@ -11,6 +11,7 @@ import dev.moduled.core.BridgeContract;
 import dev.moduled.core.ModulePaths;
 import dev.moduled.core.Result;
 import dev.moduled.core.Snapshot;
+import dev.moduled.core.SnapshotCodec;
 import dev.moduled.manager.storage.ModuleRecord;
 import dev.moduled.manager.storage.ModuleStore;
 import dev.moduled.manager.storage.SnapshotStore;
@@ -40,7 +41,7 @@ public final class BridgeProvider extends ContentProvider {
         Context context = contextOrThrow();
         File storageRoot = new File(context.getFilesDir(), "tmoduled");
         modules = new ModuleStore(new File(storageRoot, "modules"));
-        snapshots = new SnapshotStore(new File(storageRoot, "modules"));
+        snapshots = new SnapshotStore(storageRoot);
         return true;
     }
 
@@ -84,15 +85,15 @@ public final class BridgeProvider extends ContentProvider {
                 return recordEvent(response, extras);
             case BridgeContract.METHOD_REQUEST_RESTART:
                 return reject(response, "RESTART_NOT_AVAILABLE_FROM_MANAGER",
-                        "Перезапуск хоста выполняется самим runtime (§19): менеджер не может "
-                                + "остановить чужой процесс без привилегий.");
+                        "The runtime handles host restarts (§19): the manager cannot "
+                                + "stop another app's process without privileges.");
             case BridgeContract.METHOD_RESET_SAFE_MODE:
                 return reject(response, "SAFE_MODE_RESET_IN_HOST",
-                        "Защёлка safe mode хранится в хосте: сброс выполняется на экране "
-                                + "восстановления внутри приложения или после явного действия "
-                                + "пользователя в нём (CR-07).");
+                        "Safe mode state is stored in the host: reset it on the in-app "
+                                + "recovery screen or through an explicit user action "
+                                + "in the host (CR-07).");
             default:
-                return reject(response, "BRIDGE_UNKNOWN_METHOD", "Неизвестный метод моста: " + method);
+                return reject(response, "BRIDGE_UNKNOWN_METHOD", "Unknown bridge method: " + method);
         }
     }
 
@@ -100,11 +101,10 @@ public final class BridgeProvider extends ContentProvider {
         Result<Snapshot> active = snapshots.active();
         if (!active.isOk()) {
             return reject(response, active.errorCode(),
-                    "Снимок недоступен: " + active.errorMessage());
+                    "Snapshot unavailable: " + active.errorMessage());
         }
         Snapshot snapshot = active.value();
-        Result<String> json = snapshots.activeJson();
-        response.putString(BridgeContract.KEY_SNAPSHOT_JSON, json.isOk() ? json.value() : "");
+        response.putString(BridgeContract.KEY_SNAPSHOT_JSON, SnapshotCodec.encode(snapshot));
         response.putLong(BridgeContract.KEY_GENERATION, snapshot.generation);
         response.putLong(BridgeContract.KEY_CREATED_WALL_MS, snapshot.createdWallMs);
         // Возраст снимка виден runtime и UI: устаревание не скрывается (§5.2).
@@ -155,12 +155,12 @@ public final class BridgeProvider extends ContentProvider {
         String eventKey = extras != null ? extras.getString(BridgeContract.KEY_EVENT_KEY) : null;
         if (eventType == null || eventKey == null) {
             return reject(response, "BRIDGE_BAD_EVENT",
-                    "Событие должно содержать тип и ключ, исключающий повторный учёт (CR-06).");
+                    "Event must include a type and a key that prevents duplicate counting (CR-06).");
         }
         // Менеджер хранит копию события для экрана диагностики. Авторитетная
         // защёлка живёт в хосте: она работает и при недоступном менеджере.
         EventJournal.append(contextOrThrow(), eventType, eventKey);
-        response.putString(BridgeContract.KEY_MESSAGE, "Событие принято в журнал менеджера");
+        response.putString(BridgeContract.KEY_MESSAGE, "Event recorded in the manager journal");
         return response;
     }
 
@@ -183,13 +183,26 @@ public final class BridgeProvider extends ContentProvider {
         }
         List<String> segments = uri.getPathSegments();
         if (segments.size() != 2) {
-            throw new FileNotFoundException("Неподдерживаемый путь моста: " + uri);
+            throw new FileNotFoundException("Unsupported bridge path: " + uri);
         }
         String kind = segments.get(0);
         String parameter = segments.get(1);
         File storageRoot = new File(contextOrThrow().getFilesDir(), "tmoduled/modules");
         File target;
         switch (kind) {
+            case BridgeContract.PATH_MANIFEST: {
+                Result<String> id = BridgeGuard.verifyModuleId(parameter);
+                if (!id.isOk()) {
+                    throw new FileNotFoundException(id.errorMessage());
+                }
+                Result<java.nio.file.Path> path =
+                        ModulePaths.descriptorFile(storageRoot.toPath(), id.value());
+                if (!path.isOk()) {
+                    throw new FileNotFoundException(path.errorMessage());
+                }
+                target = path.value().toFile();
+                break;
+            }
             case BridgeContract.PATH_DEX: {
                 Result<String> id = BridgeGuard.verifyModuleId(parameter);
                 if (!id.isOk()) {
@@ -220,10 +233,10 @@ public final class BridgeProvider extends ContentProvider {
                 break;
             }
             default:
-                throw new FileNotFoundException("Неподдерживаемый ресурс моста: " + kind);
+                throw new FileNotFoundException("Unsupported bridge resource: " + kind);
         }
         if (target == null || !target.isFile()) {
-            throw new FileNotFoundException("Файл недоступен: " + uri);
+            throw new FileNotFoundException("File unavailable: " + uri);
         }
         return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY);
     }
@@ -234,7 +247,7 @@ public final class BridgeProvider extends ContentProvider {
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs,
                         String sortOrder) {
-        throw new UnsupportedOperationException("Мост не поддерживает query(): используйте call()");
+        throw new UnsupportedOperationException("Bridge does not support query(): use call()");
     }
 
     @Override
@@ -244,16 +257,16 @@ public final class BridgeProvider extends ContentProvider {
 
     @Override
     public Uri insert(Uri uri, ContentValues values) {
-        throw new UnsupportedOperationException("Мост доступен только для чтения");
+        throw new UnsupportedOperationException("Bridge is read-only");
     }
 
     @Override
     public int delete(Uri uri, String selection, String[] selectionArgs) {
-        throw new UnsupportedOperationException("Мост доступен только для чтения");
+        throw new UnsupportedOperationException("Bridge is read-only");
     }
 
     @Override
     public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
-        throw new UnsupportedOperationException("Мост доступен только для чтения");
+        throw new UnsupportedOperationException("Bridge is read-only");
     }
 }

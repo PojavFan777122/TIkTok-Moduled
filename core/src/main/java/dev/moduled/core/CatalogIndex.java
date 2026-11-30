@@ -117,7 +117,7 @@ public final class CatalogIndex {
                 // §13.2: повторный ID из разных источников требует выбора источника.
                 return Result.fail("CATALOG_DUPLICATE_ID",
                         "Duplicate module id in catalog: " + id
-                                + " (требуется явный выбор источника)");
+                            + " (explicit source selection required)");
             }
             Object entryName = entry.get("name");
             if (!(entryName instanceof String) || ((String) entryName).isEmpty()) {

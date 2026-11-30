@@ -1,7 +1,7 @@
 {
   "id": "dev.moduled.sample",
-  "name": "Пример модуля",
-  "description": "Эталонный модуль-пример: логирует загрузку, читает снимок конфига и пробует установить демонстрационный хук. Ничего не меняет в хосте без включённого конфига.",
+  "name": "Sample module",
+  "description": "Reference sample module: logs loading, reads a config snapshot and demonstrates the hook API. Does not change the host unless enabled in the config.",
   "version": "1.0.0",
   "versionCode": 1,
   "apiVersion": 1,

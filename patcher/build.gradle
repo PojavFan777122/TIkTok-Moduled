@@ -15,6 +15,8 @@ dependencies {
     // APK Signature Scheme v1/v2/v3: официальная библиотека подписи Android.
     // Чистый Java, работает и на устройстве, и в JVM-тестах.
     implementation "com.android.tools.build:apksig:8.6.1"
+    implementation 'org.smali:dexlib2:2.5.2'
+    implementation 'com.google.guava:guava:33.3.1-android'
     // Генерация самоподписанного сертификата для разработческого ключа (§7.8).
     // Классы org.bouncycastle.* не конфликтуют с платформенным BC в Android:
     // там он перемещён в com.android.org.bouncycastle.

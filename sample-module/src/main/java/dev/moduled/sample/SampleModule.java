@@ -29,22 +29,22 @@ public final class SampleModule implements TModule {
     public void onLoad(ModuleContext context) throws Exception {
         this.context = context;
         context.log().i("SampleModule onLoad: host=" + context.host().packageName()
-                + ", процесс=" + context.processName()
+                + ", process=" + context.processName()
                 + ", apiVersion=" + context.apiVersion()
                 + ", runtime=" + context.runtimeVersion());
 
         ConfigSnapshot config = context.config();
         String text = config != null && !config.isEmpty() ? config.text() : "";
         boolean enabled = text.contains(CONFIG_KEY_ENABLED);
-        context.log().i("Снимок конфига: sha256="
-                + (config != null ? config.sha256() : "нет")
-                + ", демонстрационный режим=" + enabled);
+        context.log().i("Config snapshot: sha256="
+                + (config != null ? config.sha256() : "none")
+                + ", demo mode=" + enabled);
 
         if (context.hooks() != null && context.hooks().isAvailable()) {
-            context.log().i("Hook backend доступен: " + context.hooks().backendName()
-                    + " (пример ничего не перехватывает)");
+            context.log().i("Hook backend available: " + context.hooks().backendName()
+                    + " (the sample does not intercept anything)");
         } else {
-            context.log().w("Hook backend недоступен: модуль работает без перехвата методов");
+            context.log().w("Hook backend unavailable: module runs without method interception");
         }
         loaded = true;
     }

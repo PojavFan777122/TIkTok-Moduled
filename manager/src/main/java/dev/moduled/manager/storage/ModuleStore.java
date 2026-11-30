@@ -5,10 +5,12 @@ import dev.moduled.core.AtomicFile;
 import dev.moduled.core.ConfigValidator;
 import dev.moduled.core.DexValidator;
 import dev.moduled.core.Hashing;
+import dev.moduled.core.Limits;
 import dev.moduled.core.ManifestValidator;
 import dev.moduled.core.ModuleManifest;
 import dev.moduled.core.ModulePaths;
 import dev.moduled.core.Result;
+import dev.moduled.manager.repo.OfficialRepository;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +37,7 @@ public final class ModuleStore {
     private static final String MANIFEST_FILE = "module.json";
     private static final String DEX_FILE = "classes.dex";
     private static final String CONFIG_FILE = "config.txt";
+    private static final String DEFAULT_CONFIG_FILE = ArchiveValidator.DEFAULT_CONFIG_ENTRY;
     private static final String KEPT_CONFIGS = ".kept-configs";
     private static final String STAGING_PREFIX = ".staging-";
     private static final String PREVIOUS_PREFIX = ".previous-";
@@ -53,11 +56,11 @@ public final class ModuleStore {
 
     public Result<InstallOutcome> install(InstallRequest request) {
         if (request == null || request.archive == null) {
-            return Result.fail("INSTALL_NO_INPUT", "Не указан файл пакета модуля");
+            return Result.fail("INSTALL_NO_INPUT", "No module package file selected");
         }
         if (!request.archive.isFile()) {
             return Result.fail("INSTALL_NO_INPUT",
-                    "Файл пакета недоступен: " + request.archive);
+                    "Package file unavailable: " + request.archive);
         }
 
         Result<ArchiveValidator.ValidatedArchive> archive =
@@ -65,25 +68,22 @@ public final class ModuleStore {
         if (!archive.isOk()) {
             return Result.fail(archive.errorCode(), archive.errorMessage());
         }
-        if (archive.value().entries.size() != 2
-                || archive.value().get(MANIFEST_FILE) == null
-                || archive.value().get(DEX_FILE) == null) {
-            return Result.fail("PACKAGE_LAYOUT",
-                    "Пакет v1 должен содержать ровно module.json и classes.dex в корне");
-        }
         byte[] manifestBytes = archive.value().get(MANIFEST_FILE);
         byte[] dexBytes = archive.value().get(DEX_FILE);
 
-        Result<ModuleManifest> manifestResult = ManifestValidator.validate(manifestBytes);
+        Result<ModuleManifest> manifestResult = ArchiveValidator.validateModuleContents(archive.value());
         if (!manifestResult.isOk()) {
             return Result.fail(manifestResult.errorCode(), manifestResult.errorMessage());
         }
-        Result<Void> dexResult = DexValidator.validate(dexBytes);
-        if (!dexResult.isOk()) {
-            return Result.fail(dexResult.errorCode(), dexResult.errorMessage());
-        }
+        byte[] defaultConfig = archive.value().get(DEFAULT_CONFIG_FILE);
+        if (defaultConfig == null) defaultConfig = new byte[0]; // Legacy two-file packages.
         ModuleManifest manifest = manifestResult.value();
         String moduleId = manifest.id;
+        String actualArchiveHash = hashFile(request.archive.toPath());
+        if (actualArchiveHash.isEmpty()) return Result.fail("INSTALL_UNREADABLE", "Cannot hash package");
+        if (!request.archiveSha256.isEmpty() && !actualArchiveHash.equalsIgnoreCase(request.archiveSha256)) {
+            return Result.fail("INSTALL_HASH_MISMATCH", "Archive changed after download verification");
+        }
 
         Result<Path> targetPath = ModulePaths.moduleDir(root, moduleId);
         if (!targetPath.isOk()) {
@@ -95,29 +95,51 @@ public final class ModuleStore {
         ModuleState previousState = null;
         byte[] preservedConfig = null;
         if (update) {
-            // PKG-06: замена существующего ID требует явного подтверждения.
-            if (!request.confirmReplace) {
-                return Result.fail("INSTALL_REQUIRES_CONFIRMATION",
-                        "Модуль с ID " + moduleId + " уже установлен. ID сам по себе не доказывает "
-                                + "того же автора: подтвердите замену или выберите другой пакет.");
-            }
             previousState = readState(target);
+            Result<ModuleRecord> previousRecord = readRecord(moduleId);
+            boolean officialUpdate = request.origin == ModuleState.Origin.REPOSITORY
+                    && OfficialRepository.isOfficial(request.sourceUrl) && request.trustConfirmed
+                    && previousState != null && previousState.origin == ModuleState.Origin.REPOSITORY
+                    && OfficialRepository.isOfficial(previousState.sourceUrl) && previousState.trustConfirmed
+                    && previousRecord.isOk() && manifest.versionCode > previousRecord.value().manifest.versionCode;
+            // PKG-06: замена существующего ID требует явного подтверждения.
+            if (!request.confirmReplace && !officialUpdate) {
+                return Result.fail("INSTALL_REQUIRES_CONFIRMATION",
+                        "Module ID " + moduleId + " is already installed. The ID alone does not confirm "
+                                + "the same author: confirm replacement or choose another package.");
+            }
             String previousFingerprint = previousState != null ? previousState.authorKeyFingerprint : "";
             if (!previousFingerprint.isEmpty() && !request.authorKeyFingerprint.isEmpty()
                     && !previousFingerprint.equalsIgnoreCase(request.authorKeyFingerprint)
                     && !request.confirmNewKey) {
                 // §14.2: смена ключа требует подтверждённой ротации или нового согласия.
                 return Result.fail("INSTALL_KEY_CHANGED",
-                        "Авторский ключ отличается от сохранённого ("
+                        "The author key differs from the saved key ("
                                 + shortFingerprint(previousFingerprint) + " → "
                                 + shortFingerprint(request.authorKeyFingerprint)
-                                + "). Требуется явное согласие на новый ключ.");
+                                + "). Explicit consent to the new key is required.");
             }
             Result<byte[]> config = readConfigBytes(target);
-            if (config.isOk()) {
-                // §13.3: обновление сохраняет конфиг; миграция формата — задача автора.
-                preservedConfig = config.value();
+            if (!config.isOk()) {
+                return Result.fail(config.errorCode(), config.errorMessage());
             }
+            // Updating the factory file must never overwrite the user's config.
+            preservedConfig = config.value();
+        }
+
+        byte[] configBytes = preservedConfig != null ? preservedConfig : defaultConfig;
+        boolean configRestored = false;
+        if (!update && hasKeptConfig(moduleId)) {
+            Result<byte[]> kept = readKeptConfig(moduleId);
+            if (!kept.isOk()) {
+                return Result.fail(kept.errorCode(), kept.errorMessage());
+            }
+            configBytes = kept.value();
+            configRestored = true;
+        }
+        Result<Void> configCheck = ConfigValidator.validate(configBytes);
+        if (!configCheck.isOk()) {
+            return Result.fail(configCheck.errorCode(), configCheck.errorMessage());
         }
 
         long timestamp = System.currentTimeMillis();
@@ -126,26 +148,13 @@ public final class ModuleStore {
             Files.createDirectories(staging);
             Files.write(staging.resolve(MANIFEST_FILE), manifestBytes);
             Files.write(staging.resolve(DEX_FILE), dexBytes);
-            byte[] configBytes = preservedConfig != null ? preservedConfig : new byte[0];
-            if (!update) {
-                Result<byte[]> kept = readKeptConfig(moduleId);
-                if (kept.isOk() && kept.value().length > 0) {
-                    // CFG-11: ранее сохранённый конфиг того же ID восстанавливается,
-                    // и это показывается пользователю.
-                    configBytes = kept.value();
-                }
-            }
-            Result<Void> configCheck = ConfigValidator.validate(configBytes);
-            if (!configCheck.isOk()) {
-                return Result.fail(configCheck.errorCode(), configCheck.errorMessage());
-            }
+            Files.write(staging.resolve(DEFAULT_CONFIG_FILE), defaultConfig);
             Files.write(staging.resolve(CONFIG_FILE), configBytes);
 
             ModuleState state = previousState != null ? previousState.copy() : new ModuleState();
             state.origin = request.origin;
             state.sourceUrl = request.sourceUrl;
-            state.archiveSha256 = request.archiveSha256.isEmpty()
-                    ? hashFile(request.archive.toPath()) : request.archiveSha256;
+            state.archiveSha256 = actualArchiveHash;
             state.authorKeyFingerprint = request.authorKeyFingerprint;
             state.trustConfirmed = request.trustConfirmed;
             state.bundled = request.bundled;
@@ -166,7 +175,7 @@ public final class ModuleStore {
             }
 
             // Проверка staging перед публикацией (PKG-05).
-            Result<Void> staged = verifyStaged(staging, manifest, dexBytes);
+            Result<Void> staged = verifyStaged(staging, manifest, dexBytes, defaultConfig);
             if (!staged.isOk()) {
                 deleteQuietly(staging);
                 return Result.fail(staged.errorCode(), staged.errorMessage());
@@ -190,13 +199,13 @@ public final class ModuleStore {
                         Files.move(previous, target);
                     } catch (IOException ignored) {
                         return Result.fail("INSTALL_ROLLBACK_FAILED",
-                                "Публикация не удалась и откат не выполнен: " + e
-                                        + "; предыдущая версия сохранена в " + previous);
+                                "Publishing and rollback failed: " + e
+                                        + "; the previous version is kept at " + previous);
                     }
                 }
                 deleteQuietly(staging);
                 return Result.fail("INSTALL_PUBLISH_FAILED",
-                        "Не удалось опубликовать модуль: " + e.getMessage());
+                        "Could not publish the module: " + e.getMessage());
             }
             if (previous != null) {
                 prunePrevious(moduleId);
@@ -209,17 +218,16 @@ public final class ModuleStore {
             if (!record.isOk()) {
                 return Result.fail(record.errorCode(), record.errorMessage());
             }
-            boolean restored = !update && preservedConfig == null
-                    && configBytes.length > 0;
-            return Result.ok(new InstallOutcome(record.value(), update, restored,
+            return Result.ok(new InstallOutcome(record.value(), update, configRestored,
                     record.value().state.enabled));
         } catch (IOException | RuntimeException e) {
             deleteQuietly(staging);
-            return Result.fail("INSTALL_FAILED", "Установка не выполнена: " + e);
+            return Result.fail("INSTALL_FAILED", "Installation failed: " + e);
         }
     }
 
-    private Result<Void> verifyStaged(Path staging, ModuleManifest manifest, byte[] expectedDex) {
+    private Result<Void> verifyStaged(Path staging, ModuleManifest manifest, byte[] expectedDex,
+                                      byte[] expectedDefaultConfig) {
         try {
             byte[] manifestBytes = Files.readAllBytes(staging.resolve(MANIFEST_FILE));
             Result<ModuleManifest> stagedManifest = ManifestValidator.validate(manifestBytes);
@@ -229,12 +237,12 @@ public final class ModuleStore {
             if (!stagedManifest.value().id.equals(manifest.id)
                     || stagedManifest.value().versionCode != manifest.versionCode) {
                 return Result.fail("STAGING_MISMATCH",
-                        "Проверка staging не совпала с исходным манифестом");
+                        "Staged manifest does not match the original");
             }
             byte[] dexBytes = Files.readAllBytes(staging.resolve(DEX_FILE));
             if (!Hashing.sha256Hex(dexBytes).equals(Hashing.sha256Hex(expectedDex))) {
                 return Result.fail("STAGING_DEX_MISMATCH",
-                        "Хеш DEX в staging не совпал с исходным пакетом");
+                        "Staged DEX hash does not match the original package");
             }
             Result<Void> dex = DexValidator.validate(dexBytes);
             if (!dex.isOk()) {
@@ -242,15 +250,20 @@ public final class ModuleStore {
             }
             Path stateFile = staging.resolve(STATE_FILE);
             if (!Files.isRegularFile(stateFile)) {
-                return Result.fail("STAGING_STATE_MISSING", "В staging нет состояния модуля");
+                return Result.fail("STAGING_STATE_MISSING", "Staged module state missing");
             }
             Path configFile = staging.resolve(CONFIG_FILE);
             if (!Files.isRegularFile(configFile)) {
-                return Result.fail("STAGING_CONFIG_MISSING", "В staging нет файла конфига");
+                return Result.fail("STAGING_CONFIG_MISSING", "Staged config file missing");
+            }
+            byte[] defaults = Files.readAllBytes(staging.resolve(DEFAULT_CONFIG_FILE));
+            if (!Hashing.sha256Hex(defaults).equals(Hashing.sha256Hex(expectedDefaultConfig))) {
+                return Result.fail("STAGING_CONFIG_MISMATCH",
+                        "Staged default config does not match the original package");
             }
             return Result.ok(null);
         } catch (IOException e) {
-            return Result.fail("STAGING_UNREADABLE", "Staging не читается: " + e.getMessage());
+            return Result.fail("STAGING_UNREADABLE", "Could not read staged files: " + e.getMessage());
         }
     }
 
@@ -278,7 +291,7 @@ public final class ModuleStore {
                 }
             }
         } catch (IOException e) {
-            return Result.fail("STORE_UNREADABLE", "Хранилище модулей не читается: " + e.getMessage());
+            return Result.fail("STORE_UNREADABLE", "Could not read module storage: " + e.getMessage());
         }
         return Result.ok(records);
     }
@@ -289,7 +302,7 @@ public final class ModuleStore {
             return Result.fail(path.errorCode(), path.errorMessage());
         }
         if (!Files.isDirectory(path.value())) {
-            return Result.fail("MODULE_NOT_FOUND", "Модуль не установлен: " + moduleId);
+            return Result.fail("MODULE_NOT_FOUND", "Module not installed: " + moduleId);
         }
         return readRecordFrom(path.value());
     }
@@ -306,13 +319,13 @@ public final class ModuleStore {
         String moduleId = dir.getFileName().toString();
         Path manifestPath = dir.resolve(MANIFEST_FILE);
         if (!Files.isRegularFile(manifestPath)) {
-            return Result.fail("MODULE_BROKEN", "Модуль " + moduleId + " без манифеста");
+            return Result.fail("MODULE_BROKEN", "Module " + moduleId + " has no manifest");
         }
         Result<ModuleManifest> manifest;
         try {
             manifest = ManifestValidator.validate(Files.readAllBytes(manifestPath));
         } catch (IOException e) {
-            return Result.fail("MODULE_UNREADABLE", "Манифест не читается: " + e.getMessage());
+            return Result.fail("MODULE_UNREADABLE", "Could not read manifest: " + e.getMessage());
         }
         if (!manifest.isOk()) {
             return Result.fail(manifest.errorCode(), manifest.errorMessage());
@@ -323,7 +336,7 @@ public final class ModuleStore {
             try {
                 dexHash = Hashing.sha256Hex(Files.readAllBytes(dexPath));
             } catch (IOException e) {
-                return Result.fail("MODULE_UNREADABLE", "DEX не читается: " + e.getMessage());
+                return Result.fail("MODULE_UNREADABLE", "Could not read DEX: " + e.getMessage());
             }
         }
         byte[] config = new byte[0];
@@ -332,7 +345,7 @@ public final class ModuleStore {
             try {
                 config = Files.readAllBytes(configPath);
             } catch (IOException e) {
-                return Result.fail("MODULE_UNREADABLE", "Конфиг не читается: " + e.getMessage());
+                return Result.fail("MODULE_UNREADABLE", "Could not read config: " + e.getMessage());
             }
         }
         ModuleState state = readState(dir);
@@ -366,7 +379,7 @@ public final class ModuleStore {
         }
         ModuleState state = readState(dir.value());
         if (state == null) {
-            return Result.fail("MODULE_NOT_FOUND", "Модуль не установлен: " + moduleId);
+            return Result.fail("MODULE_NOT_FOUND", "Module not installed: " + moduleId);
         }
         state.enabled = enabled;
         return AtomicFile.write(dir.value().resolve(STATE_FILE), ModuleState.encodeBytes(state));
@@ -379,7 +392,7 @@ public final class ModuleStore {
         }
         ModuleState state = readState(dir.value());
         if (state == null) {
-            return Result.fail("MODULE_NOT_FOUND", "Модуль не установлен: " + moduleId);
+            return Result.fail("MODULE_NOT_FOUND", "Module not installed: " + moduleId);
         }
         state.trustConfirmed = true;
         if (fingerprint != null && !fingerprint.isEmpty()) {
@@ -395,7 +408,7 @@ public final class ModuleStore {
         }
         ModuleState state = readState(dir.value());
         if (state == null) {
-            return Result.fail("MODULE_NOT_FOUND", "Модуль не установлен: " + moduleId);
+            return Result.fail("MODULE_NOT_FOUND", "Module not installed: " + moduleId);
         }
         state.appliedGeneration = generation;
         return AtomicFile.write(dir.value().resolve(STATE_FILE), ModuleState.encodeBytes(state));
@@ -411,20 +424,53 @@ public final class ModuleStore {
     }
 
     private Result<byte[]> readConfigBytes(Path dir) {
-        Path configPath = dir.resolve(CONFIG_FILE);
+        return readConfigFile(dir.resolve(CONFIG_FILE));
+    }
+
+    /** Factory bytes are kept separately and never changed by editing or import. */
+    public Result<byte[]> readDefaultConfig(String moduleId) {
+        Result<Path> dir = ModulePaths.moduleDir(root, moduleId);
+        if (!dir.isOk()) {
+            return Result.fail(dir.errorCode(), dir.errorMessage());
+        }
+        if (!Files.isDirectory(dir.value())) {
+            return Result.fail("MODULE_NOT_FOUND", "Module not installed: " + moduleId);
+        }
+        // Modules installed before factory configs were supported had empty defaults.
+        return readConfigFile(dir.value().resolve(DEFAULT_CONFIG_FILE));
+    }
+
+    /** Atomically restores the factory file and returns the exact restored bytes. */
+    public Result<byte[]> resetConfig(String moduleId) {
+        Result<byte[]> defaults = readDefaultConfig(moduleId);
+        if (!defaults.isOk()) {
+            return Result.fail(defaults.errorCode(), defaults.errorMessage());
+        }
+        Result<Void> written = writeConfig(moduleId, defaults.value());
+        if (!written.isOk()) {
+            return Result.fail(written.errorCode(), written.errorMessage());
+        }
+        return Result.ok(defaults.value());
+    }
+
+    private Result<byte[]> readConfigFile(Path configPath) {
         if (!Files.isRegularFile(configPath)) {
             return Result.ok(new byte[0]);
         }
         try {
+            if (Files.size(configPath) > Limits.MAX_CONFIG_BYTES) {
+                return Result.fail("CONFIG_TOO_LARGE", "Saved config exceeds the limit of "
+                        + Limits.MAX_CONFIG_BYTES + " bytes");
+            }
             byte[] data = Files.readAllBytes(configPath);
             Result<Void> valid = ConfigValidator.validate(data);
             if (!valid.isOk()) {
                 return Result.fail(valid.errorCode(),
-                        "Сохранённый конфиг повреждён: " + valid.errorMessage());
+                        "Saved config is damaged: " + valid.errorMessage());
             }
             return Result.ok(data);
         } catch (IOException e) {
-            return Result.fail("CONFIG_UNREADABLE", "Конфиг не читается: " + e.getMessage());
+            return Result.fail("CONFIG_UNREADABLE", "Could not read config: " + e.getMessage());
         }
     }
 
@@ -435,7 +481,7 @@ public final class ModuleStore {
             return Result.fail(dir.errorCode(), dir.errorMessage());
         }
         if (!Files.isDirectory(dir.value())) {
-            return Result.fail("MODULE_NOT_FOUND", "Модуль не установлен: " + moduleId);
+            return Result.fail("MODULE_NOT_FOUND", "Module not installed: " + moduleId);
         }
         Result<Void> valid = ConfigValidator.validate(data);
         if (!valid.isOk()) {
@@ -458,23 +504,26 @@ public final class ModuleStore {
             return Result.fail(dir.errorCode(), dir.errorMessage());
         }
         if (!Files.isDirectory(dir.value())) {
-            return Result.fail("MODULE_NOT_FOUND", "Модуль не установлен: " + moduleId);
+            return Result.fail("MODULE_NOT_FOUND", "Module not installed: " + moduleId);
         }
         if (keepConfig) {
             Result<byte[]> config = readConfigBytes(dir.value());
-            if (config.isOk() && config.value().length > 0) {
-                Result<Void> saved = saveKeptConfig(moduleId, config.value());
-                if (!saved.isOk()) {
-                    return Result.fail(saved.errorCode(),
-                            "Конфиг не удалось сохранить перед удалением: " + saved.errorMessage());
-                }
+            if (!config.isOk()) {
+                return Result.fail(config.errorCode(), config.errorMessage());
             }
+            Result<Void> saved = saveKeptConfig(moduleId, config.value());
+            if (!saved.isOk()) {
+                return Result.fail(saved.errorCode(),
+                        "Could not keep config before uninstalling: " + saved.errorMessage());
+            }
+        } else {
+            deleteKeptConfig(moduleId);
         }
         try {
             deleteRecursively(dir.value());
             return Result.ok(null);
         } catch (IOException e) {
-            return Result.fail("UNINSTALL_FAILED", "Не удалось удалить модуль: " + e.getMessage());
+            return Result.fail("UNINSTALL_FAILED", "Could not uninstall module: " + e.getMessage());
         }
     }
 
@@ -491,7 +540,7 @@ public final class ModuleStore {
     private Result<byte[]> readKeptConfig(String moduleId) {
         Path kept = root.resolve(KEPT_CONFIGS).resolve(moduleId).resolve(CONFIG_FILE);
         if (!Files.isRegularFile(kept)) {
-            return Result.fail("CONFIG_NOT_KEPT", "Сохранённый конфиг отсутствует");
+            return Result.fail("CONFIG_NOT_KEPT", "No saved config found");
         }
         try {
             return Result.ok(Files.readAllBytes(kept));

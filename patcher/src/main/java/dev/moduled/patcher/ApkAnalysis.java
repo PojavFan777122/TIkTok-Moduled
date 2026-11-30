@@ -76,29 +76,29 @@ public final class ApkAnalysis {
     /** Текст для экрана патчера и отчёта (§7.5, §22). */
     public String toReportText() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Файл: ").append(file.getName())
-                .append(" (").append(sizeBytes).append(" байт)\n");
+        sb.append("File: ").append(file.getName())
+                .append(" (").append(sizeBytes).append(" bytes)\n");
         sb.append("SHA-256: ").append(sha256).append('\n');
         sb.append("package: ").append(packageId)
                 .append(", versionName: ").append(versionName)
                 .append(", versionCode: ").append(versionCode).append('\n');
         sb.append("minSdk: ").append(minSdkVersion)
                 .append(", targetSdk: ").append(targetSdkVersion).append('\n');
-        sb.append("ABI: ").append(abis.isEmpty() ? "(не найдены)" : abis).append('\n');
+        sb.append("ABI: ").append(abis.isEmpty() ? "(none found)" : abis).append('\n');
         sb.append("DEX: ").append(dexEntries).append(" (")
-                .append(dexTotalBytes).append(" байт)\n");
-        sb.append("native-библиотек: ").append(nativeLibraries.size()).append('\n');
+                .append(dexTotalBytes).append(" bytes)\n");
+        sb.append("Native libraries: ").append(nativeLibraries.size()).append('\n');
         sb.append("uses-permission: ").append(usesPermissions).append('\n');
         sb.append("provider authorities: ").append(providerAuthorities).append('\n');
-        sb.append("подпись: ").append(signatureFiles.isEmpty() ? "(не найдена)" : signatureFiles).append('\n');
-        sb.append("resources.arsc: ").append(hasResourcesArsc ? "да" : "нет").append('\n');
+        sb.append("Signature: ").append(signatureFiles.isEmpty() ? "(not found)" : signatureFiles).append('\n');
+        sb.append("resources.arsc: ").append(hasResourcesArsc ? "yes" : "no").append('\n');
         sb.append("launcher: ").append(launcherActivities.isEmpty()
-                ? "(не найден)" : launcherActivities).append('\n');
+                ? "(not found)" : launcherActivities).append('\n');
         sb.append("split: ").append(looksLikeSplit
-                ? (splitName != null ? splitName : "похож на split (по имени файла)")
-                : "нет (монолитный APK)").append('\n');
+                ? (splitName != null ? splitName : "looks like a split (by filename)")
+                : "no (standalone APK)").append('\n');
         if (alreadyPatched()) {
-            sb.append("ВНИМАНИЕ: вход уже изменён платформой, маркеры: ").append(markerEntries).append('\n');
+            sb.append("WARNING: input already modified by the platform; markers: ").append(markerEntries).append('\n');
         }
         return sb.toString();
     }

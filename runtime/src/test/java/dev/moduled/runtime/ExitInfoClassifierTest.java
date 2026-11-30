@@ -76,6 +76,6 @@ public class ExitInfoClassifierTest {
         assertTrue(legacy.contains("Android 9–10"));
         assertTrue(legacy.contains("uncaught"));
         assertFalse("Legacy coverage must not claim full support",
-                legacy.contains("ApplicationExitInfo: учитываются"));
+                legacy.contains("ApplicationExitInfo: records"));
     }
 }

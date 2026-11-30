@@ -1,7 +1,5 @@
 package dev.moduled.runtime;
 
-import android.app.AlarmManager;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Process;
@@ -21,9 +19,6 @@ import dev.moduled.api.RestartResult;
  */
 public final class RestartCoordinator {
 
-    /** Задержка перед попыткой повторного запуска, мс. */
-    private static final long RESTART_DELAY_MS = 600L;
-
     private final Context hostContext;
     private final RestartRateLimiter limiter;
     private final RuntimeLog log;
@@ -40,51 +35,75 @@ public final class RestartCoordinator {
     public RestartResult requestRestart(String moduleId, String reason) {
         if (safeMode) {
             log.log(RuntimeEvent.RESTART_REJECTED, moduleId,
-                    "Перезапуск отклонён: активен safe mode");
+                    "Restart denied: safe mode is active");
             return RestartResult.of(RestartResult.Status.UNAVAILABLE,
-                    "Перезапуск недоступен в safe mode");
+                    "Restart unavailable in safe mode");
         }
-        if (!limiter.allow(SystemClock.elapsedRealtime())) {
+        if (!limiter.allow(SystemClock.elapsedRealtime()) || !allowPersistedRequest()) {
             log.log(RuntimeEvent.RESTART_REJECTED, moduleId,
-                    "Перезапуск отклонён ограничением частоты (защита от цикла)");
+                    "Restart denied by rate limit (loop protection)");
             return RestartResult.of(RestartResult.Status.RATE_LIMITED,
-                    "Слишком частые запросы перезапуска; попробуйте позже");
+                    "Too many restart requests; try again later");
         }
-        log.log(RuntimeEvent.RESTART_REQUESTED, moduleId, "Запрошен перезапуск: " + reason);
+        log.log(RuntimeEvent.RESTART_REQUESTED, moduleId, "Restart requested: " + reason);
 
         RestartResult scheduled = scheduleRelaunch();
         if (scheduled.status() != RestartResult.Status.SCHEDULED) {
             return scheduled;
         }
-        // Завершаем свой процесс: системный force stop недоступен без привилегий.
-        Process.killProcess(Process.myPid());
+        // The foreground trampoline stops this process after it has started.
         return scheduled;
+    }
+
+    /** Only the authenticated manager Activity calls this; never exposed through ModuleContext. */
+    RestartResult requestManualRestart(String reason) {
+        log.log(RuntimeEvent.RESTART_REQUESTED, "manager", "Manual restart requested: " + reason);
+        // Manual restarts neither consume the module budget nor reset crash/safe-mode state.
+        return scheduleRelaunch();
     }
 
     private RestartResult scheduleRelaunch() {
         try {
+            android.app.ActivityManager.RunningAppProcessInfo process =
+                    new android.app.ActivityManager.RunningAppProcessInfo();
+            android.app.ActivityManager.getMyMemoryState(process);
+            if (process.importance > android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
+                return RestartResult.of(RestartResult.Status.MANUAL_REQUIRED,
+                        "Restart requires a foreground host: open TikTok and retry");
+            }
             Intent launch = hostContext.getPackageManager()
                     .getLaunchIntentForPackage(hostContext.getPackageName());
             if (launch == null) {
                 return RestartResult.of(RestartResult.Status.MANUAL_REQUIRED,
-                        "Не удалось найти launcher-Intent: откройте приложение вручную");
+                        "Launcher intent not found: open the app manually");
             }
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent pending = PendingIntent.getActivity(
-                    hostContext, 0, launch,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            AlarmManager alarm = (AlarmManager) hostContext.getSystemService(Context.ALARM_SERVICE);
-            if (alarm == null) {
-                return RestartResult.of(RestartResult.Status.MANUAL_REQUIRED,
-                        "AlarmManager недоступен: откройте приложение вручную");
-            }
-            alarm.set(AlarmManager.RTC,
-                    System.currentTimeMillis() + RESTART_DELAY_MS, pending);
+            Intent trampoline = new Intent(hostContext, RestartTrampolineActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(RestartTrampolineActivity.EXTRA_PID, Process.myPid());
+            hostContext.startActivity(trampoline);
             return RestartResult.of(RestartResult.Status.SCHEDULED,
-                    "Перезапуск запланирован; при запрете ОС откройте приложение вручную");
+                    "Restart scheduled; if blocked by the OS, open the app manually");
         } catch (RuntimeException e) {
             return RestartResult.of(RestartResult.Status.MANUAL_REQUIRED,
-                    "Автозапуск запрещён ОС (" + e.getMessage() + "): откройте приложение вручную");
+                    "Autostart blocked by the OS (" + e.getMessage() + "): open the app manually");
         }
+    }
+
+    private synchronized boolean allowPersistedRequest() {
+        // Process restarts must not reset loop protection. Elapsed time also
+        // lets us discard a previous boot's state when the clock goes backwards.
+        android.content.SharedPreferences prefs = hostContext.getSharedPreferences(
+                "tmoduled-restart", Context.MODE_PRIVATE);
+        long now = SystemClock.elapsedRealtime();
+        long start = prefs.getLong("windowStart", -1);
+        int count = prefs.getInt("requests", 0);
+        if (start < 0 || now < start || now - start >= 300_000L) {
+            start = now;
+            count = 0;
+        }
+        if (count >= 2) {
+            return false;
+        }
+        return prefs.edit().putLong("windowStart", start).putInt("requests", count + 1).commit();
     }
 }

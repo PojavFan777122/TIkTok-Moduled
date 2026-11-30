@@ -48,6 +48,7 @@ import dev.moduled.manager.storage.InstallRequest;
 import dev.moduled.manager.storage.ModuleRecord;
 import dev.moduled.manager.storage.ModuleStore;
 import dev.moduled.manager.storage.RepositoryStore;
+import dev.moduled.manager.repo.OfficialRepository;
 import dev.moduled.manager.storage.SettingsStore;
 import dev.moduled.ui.Dialogs;
 import dev.moduled.ui.Formatters;
@@ -83,7 +84,7 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
 
     /** Адрес каталога первой поставки (ADR-0005). */
     public static final String DEFAULT_CATALOG_URL =
-            "https://rubcut.github.io/TIkTok-Moduled/catalog.json";
+            OfficialRepository.CATALOG_URL;
 
     private static final String KEY_SEEDED = "catalogDefaultSourceSeeded";
     private static final String KEY_QUERY = "catalogQuery";
@@ -414,15 +415,7 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
     /** Первый запуск: официальный источник добавляется один раз (ADR-0005). */
     private void seedDefaultSourceIfNeeded(RepositoryStore store) {
         try {
-            SettingsStore settings = app().settings();
-            if (settings.getBoolean(KEY_SEEDED, false)) {
-                return;
-            }
-            if (store.sources().isEmpty()) {
-                store.addSource(DEFAULT_CATALOG_URL,
-                        getString(R.string.catalog_default_source_name));
-            }
-            settings.setBoolean(KEY_SEEDED, true);
+            store.initializeOfficialSource(app().settings());
         } catch (RuntimeException ignored) {
             // Отсутствие начального источника не блокирует остальные функции.
         }
@@ -643,11 +636,15 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
     }
 
     private void confirmInstall(final SourceEntry entry) {
+        if (OfficialRepository.isOfficial(entry.source.url)) {
+            download(entry);
+            return;
+        }
         Dialogs.confirmWithConsequences(this,
                 getString(R.string.catalog_install),
                 getString(R.string.catalog_install_confirm, entry.entry.id, entry.source.url),
-                "будет скачан архив, проверен SHA-256 точных байтов и сопоставлен "
-                        + "с descriptor'ом; при любом расхождении установка отменяется",
+                "the archive will be downloaded, its exact bytes checked using SHA-256 "
+                        + "and compared with the descriptor; any mismatch cancels installation",
                 getString(R.string.catalog_install),
                 () -> download(entry));
     }
@@ -661,6 +658,10 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
                     client.fetchDescriptor(entry.entry.manifestUrl, token);
             if (!descriptor.isOk()) {
                 fail(token, descriptor.errorCode(), descriptor.errorMessage());
+                return;
+            }
+            if (!entry.entry.id.equals(descriptor.value().manifest.id)) {
+                fail(token, "CATALOG_ID_MISMATCH", "Descriptor does not match the selected module");
                 return;
             }
             Result<CatalogClient.DownloadedModule> downloaded = client.downloadModule(
@@ -689,6 +690,7 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
         final InstallRequest.Builder request = InstallRequest
                 .fromRepository(downloaded.archive, entry.source.url)
                 .archiveSha256(downloaded.archiveSha256)
+                .trustConfirmed(OfficialRepository.trustsDownload(entry.source.url, entry.entry.manifestUrl, downloaded))
                 .authorKeyFingerprint(downloaded.descriptor.authorKeyFingerprint);
         final Result<InstallOutcome> first = store.install(request.build());
         final ModuleStore moduleStore = store;

@@ -1,7 +1,7 @@
 {
   "id": "dev.moduled.inapp.manager",
-  "name": "Менеджер внутри приложения",
-  "description": "Необязательный модуль: показывает состояние модулей внутри патченного приложения через мост менеджера. Тот же источник состояния, модель «изменения после перезапуска». При недоступном мосте — read-only или явная ошибка. В safe mode не загружается.",
+  "name": "In-app manager",
+  "description": "Optional module: displays module status inside the patched app through the manager bridge. Uses the same state source; changes apply after restart. Falls back to read-only mode or an explicit error when the bridge is unavailable. Not loaded in safe mode.",
   "version": "1.0.0",
   "versionCode": 1,
   "apiVersion": 1,

@@ -68,7 +68,7 @@ public final class ModuleDetailActivity extends BaseScreenActivity {
 
     private void refresh() {
         if (moduleId == null) {
-            showError(getString(R.string.state_error) + ": нет ID модуля");
+            showError(getString(R.string.state_error) + ": no module ID");
             return;
         }
         AppExecutors.get().background(() -> {
@@ -326,9 +326,9 @@ public final class ModuleDetailActivity extends BaseScreenActivity {
      */
     private void checkUpdate() {
         Dialogs.showError(this, getString(R.string.card_update),
-                "Обновления проверяются в каталоге: откройте экран «Каталог», "
-                        + "найдите модуль " + moduleId + " и сравните versionCode. "
-                        + "Автообновления выключены (§13.3).");
+                "Check for updates in the catalog: open Catalog, "
+                        + "find module " + moduleId + " and compare versionCode. "
+                        + "Automatic updates are off (§13.3).");
     }
 
     /**

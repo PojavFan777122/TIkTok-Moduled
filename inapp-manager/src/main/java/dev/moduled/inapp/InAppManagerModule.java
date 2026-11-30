@@ -27,12 +27,12 @@ public final class InAppManagerModule implements TModule {
     @Override
     public void onLoad(ModuleContext context) throws Exception {
         this.context = context;
-        context.log().i("InAppManagerModule onLoad: процесс=" + context.processName()
-                + ", основной=" + context.isMainProcess());
+        context.log().i("InAppManagerModule onLoad: process=" + context.processName()
+                + ", main=" + context.isMainProcess());
 
         Object host = context.hostContext();
         if (!(host instanceof android.content.Context)) {
-            lastError = "Контекст хоста недоступен: мост недостижим, режим read-only";
+            lastError = "Host context unavailable: bridge unreachable, read-only mode";
             context.log().w(lastError);
             return;
         }
@@ -49,14 +49,14 @@ public final class InAppManagerModule implements TModule {
         if (!snapshot.available) {
             readOnly = true;
             lastError = snapshot.message;
-            context.log().w("Мост недоступен (" + snapshot.errorCode + "): " + snapshot.message
-                    + " — модуль в read-only (§17.3)");
+            context.log().w("Bridge unavailable (" + snapshot.errorCode + "): " + snapshot.message
+                    + " — module in read-only mode (§17.3)");
             return;
         }
         if (!snapshot.ok) {
             readOnly = true;
             lastError = snapshot.errorCode + ": " + snapshot.message;
-            context.log().w("Мост ответил ошибкой: " + lastError);
+            context.log().w("Bridge returned an error: " + lastError);
             return;
         }
         readOnly = false;
@@ -65,9 +65,9 @@ public final class InAppManagerModule implements TModule {
                 ? snapshot.bundle.getLong(BridgeClient.KEY_GENERATION, -1) : -1;
         boolean stale = snapshot.bundle != null
                 && snapshot.bundle.getBoolean(BridgeClient.KEY_STALE, false);
-        context.log().i("Снимок получен: поколение " + generation
-                + (stale ? " (УСТАРЕЛ — изменения могут не отражать фактическое состояние)" : "")
-                + ". Изменения применяются после перезапуска хоста.");
+        context.log().i("Snapshot received: generation " + generation
+                + (stale ? " (STALE — changes may not reflect the actual state)" : "")
+                + ". Changes apply after restarting the host.");
     }
 
     /** Доступен ли мост: false — read-only или ошибка (§17.3). */

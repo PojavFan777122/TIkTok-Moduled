@@ -72,8 +72,8 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
         LinearLayout content = Widgets.content(card);
         content.addView(Widgets.title(this, getString(R.string.modules_restart_host)));
         content.addView(Widgets.body(this,
-                "перезапуск планируется runtime'ом хоста (§19); при недоступном "
-                        + "механизме — инструкция запустить приложение вручную."),
+                "restarts are scheduled by the host runtime (§19); when unavailable, "
+                        + "instructions explain how to launch the app manually."),
                 Widgets.matchWidth(this, 4));
         return card;
     }
@@ -142,9 +142,9 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
                 getString(R.string.diagnostics_bridge_info));
         setReport(accordion, "bridge-info", "authority: "
                 + dev.moduled.core.BridgeContract.AUTHORITY + '\n'
-                + "permission: " + dev.moduled.core.BridgeContract.PERMISSION + '\n'
-                + "проверка вызывающего: UID + сертификат (signature), §20.2\n"
-                + "пути к файлам: только из внутреннего реестра, не из IPC-параметров");
+                + "permission: none (exported provider with caller validation)\n"
+                        + "caller verification: UID/package + TModules APK markers\n"
+                        + "file paths: internal registry only, not IPC parameters");
     }
 
     private void renderSnapshot() {
@@ -157,10 +157,10 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
             String text;
             if (active.isOk()) {
                 long age = System.currentTimeMillis() - active.value().createdWallMs;
-                text = "поколение: " + generation
-                        + "\nвозраст: " + Formatters.humanAge(age)
-                        + (age > MainActivity.STALE_AFTER_MS ? " (устарел)" : "")
-                        + "\nмодулей в снимке: " + active.value().modules.size();
+                    text = "generation: " + generation
+                            + "\nage: " + Formatters.humanAge(age)
+                            + (age > MainActivity.STALE_AFTER_MS ? " (stale)" : "")
+                            + "\nmodules in snapshot: " + active.value().modules.size();
             } else {
                 text = getString(R.string.main_snapshot_none);
             }
@@ -262,11 +262,11 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
                 getString(R.string.diagnostics_b001));
         AppExecutors.get().background(() -> {
             boolean installed = CrashReports.verifyHandlerStillInstalled(app().crashHandler());
-            String text = "Обработчик диагностики TModules: "
-                    + (installed ? "установлен" : "не установлен (или заменён хостом)")
-                    + "\nПроверка сбоев записи/замены handler хостом: выполняется при старте."
-                    + "\nРеальный stack trace B-001 с устройства: НЕ ПОЛУЧЕН — дефект не закрыт,"
-                    + "\nконтур диагностики поставлен (§18.6, §25).";
+            String text = "TModules diagnostics handler: "
+                    + (installed ? "installed" : "not installed (or replaced by the host)")
+                    + "\nChecks for write failures and host handler replacement run at startup."
+                    + "\nActual B-001 device stack trace: NOT RECEIVED; issue remains open,"
+                    + "\ndiagnostics are in place (§18.6, §25).";
             AppExecutors.get().main(() -> {
                 if (!isFinishing()) {
                     setReport(accordion, "b001", text);
@@ -331,7 +331,7 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
         AppExecutors.get().background(() -> {
             try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                 if (out == null) {
-                    throw new IOException("не удалось открыть файл для записи");
+                        throw new IOException("Could not open the file for writing");
                 }
                 out.write(text.getBytes(StandardCharsets.UTF_8));
                 AppExecutors.get().main(() -> {
@@ -346,7 +346,7 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
                         return;
                     }
                     Dialogs.showError(this, getString(R.string.state_error),
-                            "Экспорт " + name + " не удался: " + e.getMessage());
+                            "Could not export " + name + ": " + e.getMessage());
                 });
             }
         });
@@ -392,7 +392,7 @@ public final class DiagnosticsActivity extends BaseScreenActivity {
                     .setDuration(Motion.MEDIUM_1)
                     .setInterpolator(Motion.standard())
                     .start();
-            header.setContentDescription(title + (expanded ? ", развернуто" : ", свернуто"));
+        header.setContentDescription(title + (expanded ? ", expanded" : ", collapsed"));
         }
     }
 }

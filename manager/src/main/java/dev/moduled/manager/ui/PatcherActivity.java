@@ -718,7 +718,7 @@ public final class PatcherActivity extends BaseScreenActivity {
             if (!work.isDirectory() && !work.mkdirs()) {
                 AppExecutors.get().main(() -> {
                     if (isScreenActive() && generation == apkSelectionGeneration) {
-                        fail("WORKSPACE", "Нет рабочего каталога");
+                        fail("WORKSPACE", "Working directory unavailable");
                     }
                 });
                 return;
@@ -732,8 +732,8 @@ public final class PatcherActivity extends BaseScreenActivity {
                         partialName.length() - ".part".length()));
                 copyUri(uri, partial, Limits.MAX_APK_FILE_BYTES);
                 if (!partial.renameTo(copy)) {
-                    throw new IOException("Не удалось завершить копирование APK "
-                            + "во внутреннее хранилище");
+                    throw new IOException("Could not finish copying the APK "
+                            + "to internal storage");
                 }
             } catch (IOException e) {
                 if (partial != null) {
@@ -746,14 +746,14 @@ public final class PatcherActivity extends BaseScreenActivity {
                 }
                 AppExecutors.get().main(() -> {
                     if (isScreenActive() && generation == apkSelectionGeneration) {
-                        fail("READ_APK", "Не удалось прочитать файл: " + e.getMessage());
+                        fail("READ_APK", "Could not read the file: " + e.getMessage());
                     }
                 });
                 return;
             }
             AppExecutors.get().main(() -> {
                 if (isScreenActive() && generation == apkSelectionGeneration) {
-                    appendLog("Файл скопирован во внутреннее хранилище");
+                    appendLog("File copied to internal storage");
                 }
             });
             Result<ApkAnalysis> analyzed = ApkAnalyzer.analyze(copy);
@@ -772,8 +772,8 @@ public final class PatcherActivity extends BaseScreenActivity {
                 }
                 selectedApk = copiedApk;
                 analysis = analyzed.value();
-                appendLog("APK прочитан: " + analysis.packageId + " " + analysis.versionName);
-                appendLog("Записей ABI: " + analysis.abis.size()
+                appendLog("APK read: " + analysis.packageId + " " + analysis.versionName);
+                appendLog("ABI entries: " + analysis.abis.size()
                         + ", .so: " + analysis.nativeLibraries.size()
                         + ", dex: " + analysis.dexEntries.size());
                 showAnalysisCard();
@@ -786,23 +786,23 @@ public final class PatcherActivity extends BaseScreenActivity {
     private void copyUri(Uri uri, File target, long maxBytes) throws IOException {
         long expectedSize = queryDocumentSize(uri);
         if (expectedSize > maxBytes) {
-            throw new IOException("Файл больше допустимого размера " + maxBytes
-                    + " байт (источник сообщает " + expectedSize + " байт)");
+            throw new IOException("File exceeds the limit of " + maxBytes
+                    + " bytes (source reports " + expectedSize + " bytes)");
         }
         InputStream source;
         try {
             source = getContentResolver().openInputStream(uri);
         } catch (RuntimeException e) {
-            throw new IOException("Нет доступа к выбранному документу: "
+            throw new IOException("Cannot access the selected document: "
                     + e.getMessage(), e);
         }
         if (source == null) {
-            throw new IOException("content resolver вернул null");
+            throw new IOException("Content resolver returned null");
         }
         try (InputStream in = source; OutputStream out = new FileOutputStream(target)) {
             DocumentCopySupport.copy(in, out, expectedSize, maxBytes);
         } catch (RuntimeException e) {
-            throw new IOException("Ошибка чтения выбранного документа: "
+            throw new IOException("Could not read the selected document: "
                     + e.getMessage(), e);
         }
     }
@@ -854,7 +854,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                 .versionCodes(analysis.versionCode)
                 .abiName(abiName)
                 .baseApkOnly(true)
-                .note("Профиль создан по фактическому анализу выбранного APK");
+                .note("Profile created from analysis of the selected APK");
         builder.supportedAbis(abis.toArray(new Integer[0]));
         return builder.build();
     }
@@ -901,7 +901,7 @@ public final class PatcherActivity extends BaseScreenActivity {
             setLogExpanded(true);
         }
         showProgress();
-        appendLog("Старт патча: " + analysis.packageId + " " + analysis.versionName);
+        appendLog("Starting patch: " + analysis.packageId + " " + analysis.versionName);
 
         final File apk = selectedApk;
         final ApkAnalysis currentAnalysis = analysis;
@@ -922,7 +922,7 @@ public final class PatcherActivity extends BaseScreenActivity {
             PatchPlan plan = planned.value();
             AppExecutors.get().main(() -> {
                 if (isScreenActive() && generation == patchGeneration) {
-                    appendLog("План: " + (plan.canProceed() ? "можно патчить" : "есть блокеры"));
+                    appendLog("Plan: " + (plan.canProceed() ? "ready to patch" : "blocked"));
                 }
             });
             if (!plan.canProceed()) {
@@ -937,7 +937,7 @@ public final class PatcherActivity extends BaseScreenActivity {
             File publicDir = publicOutputDir();
             AppExecutors.get().main(() -> {
                 if (isScreenActive() && generation == patchGeneration) {
-                    appendLog("Папка результата: " + publicDir);
+                appendLog("Output directory: " + publicDir);
                 }
             });
             String outputName = currentAnalysis.packageId + "-tmoduled-v"
@@ -961,15 +961,15 @@ public final class PatcherActivity extends BaseScreenActivity {
                 PatchOutcome outcome = patched.value();
                 saveLastPatchReport(outcome);
                 if (!outcome.succeeded()) {
-                    updateProgress(progressValue, "Проверка результата");
+                    updateProgress(progressValue, "Checking result");
                     fail("VERIFY", String.join("\n", outcome.blockers));
                     return;
                 }
-                updateProgress(100, "Готово");
-                appendLog("Готовый APK: " + outcome.output);
+                updateProgress(100, "Done");
+                appendLog("Patched APK: " + outcome.output);
                 appendLog("SHA-256: " + outcome.sha256);
                 for (String check : outcome.checks) {
-                    appendLog("Проверка: " + check);
+                    appendLog("Check: " + check);
                 }
                 showSuccessCard(outcome);
                 snack(getString(R.string.patcher_ready_to_install));
@@ -982,7 +982,7 @@ public final class PatcherActivity extends BaseScreenActivity {
         String summary = localizedErrorSummary(code);
         String technical = code == null || code.isEmpty()
                 ? detail : code + (detail == null || detail.isEmpty() ? "" : ": " + detail);
-        appendLog("ОШИБКА: " + technical);
+        appendLog("ERROR: " + technical);
         if (progressActive) {
             // Ошибка во время патча: полоса замирает на достигнутом проценте.
             freezeProgressWithError();
@@ -1110,7 +1110,7 @@ public final class PatcherActivity extends BaseScreenActivity {
             File temporary = null;
             try {
                 if (!keyDir.isDirectory() && !keyDir.mkdirs()) {
-                    throw new IOException("Не удалось создать внутренний каталог ключей");
+                    throw new IOException("Could not create the internal signing key directory");
                 }
                 temporary = File.createTempFile("imported-signing-keystore-", ".tmp", keyDir);
                 copyUri(uri, temporary, 64L * 1024 * 1024);
@@ -1125,14 +1125,14 @@ public final class PatcherActivity extends BaseScreenActivity {
                         //noinspection ResultOfMethodCallIgnored
                         copiedKeystore.delete();
                         fail("KEYSTORE_IMPORT",
-                                "Не удалось заменить ранее импортированный keystore");
+                                "Could not replace the previously imported keystore");
                         return;
                     }
                     if (!copiedKeystore.renameTo(target)) {
                         //noinspection ResultOfMethodCallIgnored
                         copiedKeystore.delete();
                         fail("KEYSTORE_IMPORT",
-                                "Не удалось сохранить keystore во внутреннее хранилище");
+                                "Could not save the keystore to internal storage");
                         return;
                     }
                     promptKeystorePasswords(target, generation);
@@ -1253,7 +1253,7 @@ public final class PatcherActivity extends BaseScreenActivity {
                 }
                 signingKey = loaded.value();
                 signingStatus.setText(R.string.patcher_signing_ready_external);
-                appendLog("Загружен внешний ключ подписи");
+        appendLog("Custom signing key loaded");
             });
         });
     }
@@ -1531,8 +1531,8 @@ public final class PatcherActivity extends BaseScreenActivity {
         Dialogs.confirmWithConsequences(this,
                 getString(R.string.modules_install_bundled),
                 getString(R.string.modules_bundled_offer_region),
-                "модуль региона подменяет региональные параметры только на уровне "
-                        + "приложения и не меняет IP, SIM, GPS и регион аккаунта (§16.4)",
+                "the region module overrides regional settings only inside "
+                        + "the app and does not change IP, SIM, GPS or account region (§16.4)",
                 getString(R.string.catalog_install),
                 () -> AppExecutors.get().background(() -> {
                     Result<dev.moduled.manager.storage.InstallOutcome> installed =

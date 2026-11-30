@@ -226,8 +226,8 @@ public final class ModulesActivity extends BaseScreenActivity {
         Dialogs.confirmWithConsequences(this,
                 getString(R.string.modules_disable_all),
                 getString(R.string.modules_confirm_disable_all),
-                "все модули перестанут загружаться после следующего запуска хоста; "
-                        + "конфигурации сохранятся",
+                "all modules will stop loading the next time the host starts; "
+                        + "configs will be kept",
                 getString(R.string.action_ok),
                 () -> AppExecutors.get().background(() -> {
                     ModuleStore store = new ModuleStore(app().modulesRoot());
@@ -287,8 +287,8 @@ public final class ModulesActivity extends BaseScreenActivity {
     }
 
     private void restartHost() {
-        startActivity(new Intent(this, DiagnosticsActivity.class)
-                .putExtra(DiagnosticsActivity.EXTRA_RESTART_REQUEST, true));
+        HostRestartController.Result result = HostRestartController.restart(this);
+        snack(HostRestartController.message(this, result));
     }
 
     private void pickModuleFile() {
@@ -314,7 +314,7 @@ public final class ModulesActivity extends BaseScreenActivity {
             File downloads = app().downloadsRoot();
             if (!downloads.isDirectory() && !downloads.mkdirs()) {
                 AppExecutors.get().main(() -> Dialogs.showError(this,
-                        getString(R.string.state_error), "Нет каталога загрузок"));
+                        getString(R.string.state_error), "Download directory unavailable"));
                 return;
             }
             File copy = new File(downloads, "module-" + System.currentTimeMillis() + ".zip");
@@ -323,7 +323,7 @@ public final class ModulesActivity extends BaseScreenActivity {
             } catch (IOException e) {
                 AppExecutors.get().main(() -> Dialogs.showError(this,
                         getString(R.string.state_error),
-                        "Не удалось прочитать файл: " + e.getMessage()));
+                        "Could not read the file: " + e.getMessage()));
                 return;
             }
             installLocal(copy);
@@ -334,7 +334,7 @@ public final class ModulesActivity extends BaseScreenActivity {
         try (InputStream in = getContentResolver().openInputStream(uri);
              OutputStream out = new FileOutputStream(target)) {
             if (in == null) {
-                throw new IOException("content resolver вернул null");
+                throw new IOException("Content resolver returned null");
             }
             byte[] buffer = new byte[65536];
             int read;

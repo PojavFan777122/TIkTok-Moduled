@@ -1,0 +1,2 @@
+# Copies exactly hello world whenever a host activity resumes.
+# This module has no configurable settings.

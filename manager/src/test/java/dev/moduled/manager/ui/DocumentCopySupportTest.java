@@ -33,7 +33,7 @@ public class DocumentCopySupportTest {
                     new ByteArrayOutputStream(), source.length + 1L, 1024);
             fail("Expected a truncated stream to be rejected");
         } catch (IOException expected) {
-            assertTrue(expected.getMessage().contains("завершилось раньше"));
+            assertTrue(expected.getMessage().contains("ended early"));
         }
     }
 
@@ -45,7 +45,7 @@ public class DocumentCopySupportTest {
                     new ByteArrayOutputStream(), 1, 1024);
             fail("Expected provider size mismatch to be rejected");
         } catch (IOException expected) {
-            assertTrue(expected.getMessage().contains("больше данных"));
+            assertTrue(expected.getMessage().contains("more data"));
         }
     }
 
@@ -56,14 +56,14 @@ public class DocumentCopySupportTest {
                     new ByteArrayOutputStream(), -1, 8);
             fail("Expected oversized input to be rejected");
         } catch (IOException expected) {
-            assertTrue(expected.getMessage().contains("превышает"));
+            assertTrue(expected.getMessage().contains("exceeds"));
         }
         try {
             DocumentCopySupport.copy(new ByteArrayInputStream(new byte[0]),
                     new ByteArrayOutputStream(), 0, 8);
             fail("Expected empty input to be rejected");
         } catch (IOException expected) {
-            assertTrue(expected.getMessage().contains("пуст"));
+            assertTrue(expected.getMessage().contains("empty"));
         }
     }
 }

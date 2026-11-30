@@ -37,18 +37,18 @@ public final class BinaryXmlReader {
 
     public static Result<XmlDocument> parse(byte[] data) {
         if (data == null || data.length < 8) {
-            return Result.fail("AXML_TOO_SMALL", "Бинарный XML меньше минимального заголовка");
+            return Result.fail("AXML_TOO_SMALL", "Binary XML is smaller than the minimum header");
         }
         ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         int fileType = buffer.getShort(0) & 0xFFFF;
         int fileSize = buffer.getInt(4);
         if (fileType != CHUNK_XML) {
             return Result.fail("AXML_BAD_TYPE",
-                    "Это не бинарный XML Android (type=0x" + Integer.toHexString(fileType) + ')');
+                    "Not an Android binary XML file (type=0x" + Integer.toHexString(fileType) + ')');
         }
         if (fileSize > data.length) {
             return Result.fail("AXML_TRUNCATED",
-                    "Объявленный размер " + fileSize + " больше фактического " + data.length);
+                    "Declared size " + fileSize + " exceeds actual size " + data.length);
         }
 
         List<String> strings = new ArrayList<>();
@@ -60,18 +60,18 @@ public final class BinaryXmlReader {
 
         while (position + 8 <= fileSize) {
             if (++chunks > MAX_CHUNKS) {
-                return Result.fail("AXML_TOO_MANY_CHUNKS", "Слишком много chunks в бинарном XML");
+                    return Result.fail("AXML_TOO_MANY_CHUNKS", "Too many chunks in binary XML");
             }
             int type = buffer.getShort(position) & 0xFFFF;
             int headerSize = buffer.getShort(position + 2) & 0xFFFF;
             long chunkSize = buffer.getInt(position + 4) & 0xFFFFFFFFL;
             if (chunkSize < headerSize || headerSize < 8) {
                 return Result.fail("AXML_BAD_CHUNK",
-                        "Некорректные размеры chunk: header=" + headerSize + " size=" + chunkSize);
+                        "Invalid chunk sizes: header=" + headerSize + " size=" + chunkSize);
             }
             if (position + chunkSize > fileSize) {
                 return Result.fail("AXML_TRUNCATED",
-                        "Chunk типа 0x" + Integer.toHexString(type) + " выходит за границы файла");
+                        "Chunk type 0x" + Integer.toHexString(type) + " extends beyond the file");
             }
             switch (type) {
                 case CHUNK_STRING_POOL:
@@ -86,7 +86,7 @@ public final class BinaryXmlReader {
                     break;
                 case CHUNK_START_NAMESPACE: {
                     if (headerSize + 8 > chunkSize) {
-                        return Result.fail("AXML_BAD_NAMESPACE", "Обрезан chunk пространства имён");
+                        return Result.fail("AXML_BAD_NAMESPACE", "Truncated namespace chunk");
                     }
                     int prefixIndex = buffer.getInt(position + headerSize);
                     int uriIndex = buffer.getInt(position + headerSize + 4);
@@ -119,7 +119,7 @@ public final class BinaryXmlReader {
                 }
                 case CHUNK_END_ELEMENT:
                     if (stack.isEmpty()) {
-                        return Result.fail("AXML_UNBALANCED", "EndElement без открытого элемента");
+                        return Result.fail("AXML_UNBALANCED", "EndElement without an open element");
                     }
                     stack.remove(stack.size() - 1);
                     break;
@@ -133,11 +133,11 @@ public final class BinaryXmlReader {
         }
 
         if (root == null) {
-            return Result.fail("AXML_NO_ROOT", "В бинарном XML нет корневого элемента");
+            return Result.fail("AXML_NO_ROOT", "Binary XML has no root element");
         }
         if (!stack.isEmpty()) {
             return Result.fail("AXML_UNBALANCED",
-                    "Не закрыты элементы: " + stack.size() + " (повреждённый manifest)");
+                    "Unclosed elements: " + stack.size() + " (damaged manifest)");
         }
         return Result.ok(document != null ? document : new XmlDocument(root));
     }
@@ -147,7 +147,7 @@ public final class BinaryXmlReader {
         // Заголовок элемента: type, headerSize, size, lineNumber, comment,
         // затем ns, name, attributeStart, attributeSize, attributeCount, ...
         if (headerSize < 16) {
-            return Result.fail("AXML_BAD_ELEMENT", "Заголовок элемента меньше 16 байт");
+            return Result.fail("AXML_BAD_ELEMENT", "Element header is smaller than 16 bytes");
         }
         int nameIndex = buffer.getInt(chunkStart + headerSize + 4);
         int attributeStart = buffer.getShort(chunkStart + headerSize + 8) & 0xFFFF;
@@ -155,11 +155,11 @@ public final class BinaryXmlReader {
         int attributeCount = buffer.getShort(chunkStart + headerSize + 12) & 0xFFFF;
         String name = stringAt(strings, nameIndex);
         if (name == null || name.isEmpty()) {
-            return Result.fail("AXML_BAD_ELEMENT", "Имя элемента отсутствует в string pool");
+            return Result.fail("AXML_BAD_ELEMENT", "Element name missing from string pool");
         }
         if (attributeSize != 0 && attributeSize != 20) {
             return Result.fail("AXML_BAD_ELEMENT",
-                    "Неожиданный размер атрибута: " + attributeSize + " (ожидалось 20)");
+                    "Unexpected attribute size: " + attributeSize + " (expected 20)");
         }
         Map<String, XmlValue> attributes = new LinkedHashMap<>();
         int attributesOffset = chunkStart + headerSize + attributeStart;
@@ -167,7 +167,7 @@ public final class BinaryXmlReader {
         for (int i = 0; i < attributeCount; i++) {
             int offset = attributesOffset + i * effectiveAttributeSize;
             if (offset + 20 > buffer.limit()) {
-                return Result.fail("AXML_TRUNCATED", "Атрибут " + i + " выходит за границы файла");
+                return Result.fail("AXML_TRUNCATED", "Attribute " + i + " extends beyond the file");
             }
             int attrNameIndex = buffer.getInt(offset + 4);
             int rawValueIndex = buffer.getInt(offset + 8);
@@ -205,18 +205,18 @@ public final class BinaryXmlReader {
     private static Result<List<String>> parseStringPool(ByteBuffer buffer, int chunkStart,
                                                         int chunkSize) {
         if (chunkSize < 28) {
-            return Result.fail("AXML_BAD_STRING_POOL", "String pool меньше 28 байт");
+            return Result.fail("AXML_BAD_STRING_POOL", "String pool is smaller than 28 bytes");
         }
         int stringCount = buffer.getInt(chunkStart + 8);
         int flags = buffer.getInt(chunkStart + 16);
         int stringsStart = buffer.getInt(chunkStart + 20);
         if (stringCount < 0 || stringCount > MAX_CHUNKS) {
             return Result.fail("AXML_BAD_STRING_POOL",
-                    "Недопустимое число строк в пуле: " + stringCount);
+                    "Invalid string count in pool: " + stringCount);
         }
         if (stringsStart < 28 || stringsStart > chunkSize) {
             return Result.fail("AXML_BAD_STRING_POOL",
-                    "Смещение данных строк вне chunk: " + stringsStart);
+                    "String data offset outside chunk: " + stringsStart);
         }
         boolean utf8 = (flags & FLAG_UTF8) != 0;
         List<String> strings = new ArrayList<>(stringCount);
@@ -224,13 +224,13 @@ public final class BinaryXmlReader {
         for (int i = 0; i < stringCount; i++) {
             int offsetPosition = chunkStart + 28 + i * 4;
             if (offsetPosition + 4 > buffer.limit()) {
-                return Result.fail("AXML_TRUNCATED", "Обрезаны смещения string pool");
+            return Result.fail("AXML_TRUNCATED", "Truncated string pool offsets");
             }
             int offset = buffer.getInt(offsetPosition);
             int absolute = dataStart + offset;
             if (absolute < dataStart || absolute > chunkStart + chunkSize) {
                 return Result.fail("AXML_BAD_STRING_POOL",
-                        "Смещение строки " + i + " вне пула: " + offset);
+                        "String " + i + " offset outside pool: " + offset);
             }
             Result<String> parsed = utf8
                     ? readUtf8String(buffer, absolute, chunkStart + chunkSize)
@@ -248,15 +248,15 @@ public final class BinaryXmlReader {
         // Два поля длины: число символов и число байтов, каждое 1 или 2 байта.
         cursor = skipLengthField(buffer, cursor, limit);
         if (cursor < 0) {
-            return Result.fail("AXML_TRUNCATED", "Обрезана длина UTF-8 строки");
+            return Result.fail("AXML_TRUNCATED", "Truncated UTF-8 string length");
         }
         LengthField byteLength = readLengthField(buffer, cursor, limit);
         if (byteLength.value < 0) {
-            return Result.fail("AXML_TRUNCATED", "Обрезана байтовая длина UTF-8 строки");
+            return Result.fail("AXML_TRUNCATED", "Truncated UTF-8 string byte length");
         }
         cursor = byteLength.consumed;
         if (cursor + byteLength.value > limit) {
-            return Result.fail("AXML_TRUNCATED", "UTF-8 строка выходит за границы пула");
+            return Result.fail("AXML_TRUNCATED", "UTF-8 string extends beyond pool");
         }
         byte[] bytes = new byte[byteLength.value];
         for (int i = 0; i < byteLength.value; i++) {
@@ -272,12 +272,12 @@ public final class BinaryXmlReader {
         // turns e.g. 0x01fb (507) into 31489 and rejects valid manifests.
         LengthField length = readUtf16LengthField(buffer, position, limit);
         if (length.value < 0) {
-            return Result.fail("AXML_TRUNCATED", "Обрезана длина UTF-16 строки");
+            return Result.fail("AXML_TRUNCATED", "Truncated UTF-16 string length");
         }
         int charCount = length.value;
         int cursor = length.consumed;
         if ((long) cursor + (long) charCount * 2 > limit) {
-            return Result.fail("AXML_TRUNCATED", "UTF-16 строка выходит за границы пула");
+            return Result.fail("AXML_TRUNCATED", "UTF-16 string extends beyond pool");
         }
         char[] chars = new char[charCount];
         for (int i = 0; i < charCount; i++) {

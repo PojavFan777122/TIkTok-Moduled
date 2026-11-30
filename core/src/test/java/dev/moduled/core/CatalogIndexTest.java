@@ -60,7 +60,7 @@ public class CatalogIndexTest {
                 + "\"manifestUrl\":\"https://two.example/m.json\"}]}";
         Result<CatalogIndex> result = parse(crafted);
         assertEquals("CATALOG_DUPLICATE_ID", result.errorCode());
-        assertTrue(result.errorMessage().contains("выбор источника"));
+        assertTrue(result.errorMessage().contains("source selection"));
     }
 
     @Test

@@ -1,0 +1,6 @@
+# No configuration is required. Enable this module and restart TikTok.
+# Filters marked ad posts, wrapped search ads, precise ads and AI ad cards.
+# Disables the known splash, live splash, search and commerce ad flags.
+# Ordinary live streams, photo posts, stories and recommendations are retained.
+# Sponsorships spoken inside videos are not detected.
+# Disable the module and restart TikTok to restore the original behavior.

@@ -3,10 +3,10 @@ package dev.moduled.core;
 /**
  * Контракт моста менеджер ↔ runtime (ТЗ §20.1, §20.2).
  *
- * <p>Authority и permission зафиксированы; permission имеет уровень
- * {@code signature}, поэтому доступ получает только приложение, подписанное тем
- * же сертификатом. Debug-хост и debug-менеджер используют общий сертификат;
- * production-модель подписи решается отдельно (ADR-005).</p>
+ * <p>Authority зафиксирован. Старые константы permission сохранены для
+ * совместимости отчётов, но provider не полагается на Android signature
+ * permission: патчер переподписывает host отдельным ключом. Доступ проверяется
+ * по UID/package и маркерам TModules в установленном host APK.</p>
  *
  * <p>Большие DEX и отчёты передаются файловыми дескрипторами, а не одним
  * Binder-payload: размер транзакции ограничен системой.</p>
@@ -33,6 +33,7 @@ public final class BridgeContract {
     /** Пути файлов для ContentProvider#openFile. */
     public static final String PATH_DEX = "dex";
     public static final String PATH_CONFIG = "config";
+    public static final String PATH_MANIFEST = "manifest";
     public static final String PATH_REPORT = "report";
 
     /** Ключи Bundle. */
@@ -66,6 +67,11 @@ public final class BridgeContract {
     public static String configUri(String moduleId) {
         requireValidId(moduleId);
         return URI_SCHEME + "://" + AUTHORITY + '/' + PATH_CONFIG + '/' + moduleId;
+    }
+
+    public static String manifestUri(String moduleId) {
+        requireValidId(moduleId);
+        return URI_SCHEME + "://" + AUTHORITY + '/' + PATH_MANIFEST + '/' + moduleId;
     }
 
     public static String reportUri(String reportName) {

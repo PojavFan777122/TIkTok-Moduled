@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-/** Сборщик тестовых пакетов модуля v1 (module.json + classes.dex). */
+/** Test module packages, with optional factory config for legacy compatibility. */
 final class TestModulePackage {
 
     private TestModulePackage() {
@@ -58,6 +58,11 @@ final class TestModulePackage {
 
     static File build(File dir, String fileName, String manifestJson, byte[] dex)
             throws IOException {
+        return build(dir, fileName, manifestJson, dex, null);
+    }
+
+    static File build(File dir, String fileName, String manifestJson, byte[] dex, byte[] defaults)
+            throws IOException {
         File target = new File(dir, fileName);
         try (ZipOutputStream out = new ZipOutputStream(
                 java.nio.file.Files.newOutputStream(target.toPath()))) {
@@ -67,15 +72,25 @@ final class TestModulePackage {
             out.putNextEntry(new ZipEntry("classes.dex"));
             out.write(dex);
             out.closeEntry();
+            if (defaults != null) {
+                out.putNextEntry(new ZipEntry("default-config.txt"));
+                out.write(defaults);
+                out.closeEntry();
+            }
         }
         return target;
     }
 
     static File buildValid(File dir, String fileName, String id, String version, long versionCode)
             throws IOException {
+        return buildValid(dir, fileName, id, version, versionCode, null);
+    }
+
+    static File buildValid(File dir, String fileName, String id, String version, long versionCode,
+                           byte[] defaults) throws IOException {
         return build(dir, fileName,
                 manifest(id, version, versionCode, 1, "dev.moduled.sample.SampleModule",
                         "dev.moduled.demo"),
-                validDex());
+                validDex(), defaults);
     }
 }

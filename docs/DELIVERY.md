@@ -13,8 +13,8 @@
 - `module-api` — контракт `apiVersion: 1`: TModule, ModuleContext,
   ConfigSnapshot, ModuleLogger, HookApi/HookResult/HookHandle, HostInfo,
   RestartResult.
-- `runtime` — RuntimeApplication (делегирует оригинальному Application,
-  PAT-10), RuntimeBootstrap (идемпотентный, главный процесс), ModuleLoader
+- `runtime` — RuntimeEntryPoint (вызов из исходного Application после
+  attachBaseContext, PAT-10), RuntimeBootstrap (идемпотентный, главный процесс), ModuleLoader
   (детерминированный порядок, safe mode блокирует всё, RUN-06..08),
   DexImporter (SHA-256 + read-only для Android 14), SnapshotSync через мост с
   кешем, SafeModePolicy/RecoveryActivity, CrashReporter + проверка handler
@@ -45,12 +45,10 @@
 **Модули:**
 
 - `sample-module` — эталонный пример с JVM-тестами контракта;
-- `region-module` — комплектный модуль региона (§16): конфиг key=value
-  (region/language/simCountry/verifyServerResponse, неизвестные ключи
-  логируются), локальная подмена уровня приложения, различение локальной
-  подмены и ответа сервера (verifyServerResponse), честное предупреждение о
-  неподдерживаемой версии хоста (§16.5), ограничения зафиксированы (§16.4:
-  без IP/SIM/GPS/региона аккаунта);
+- `region-module` — комплектный настраиваемый модуль страны/оператора через
+  Android Telephony API и SIM-ответов; параметры и ограничения описаны в
+  [`REGION_MODULE.md`](REGION_MODULE.md). Реальная проверка на TikTok-устройстве
+  по-прежнему не выполнена;
 - `inapp-manager` — менеджер внутри хоста (§17): мост как единственный
   источник состояния, read-only при недоступном мосте (§17.3), поколение/
   staleness.
@@ -80,7 +78,7 @@
    APK `demo-host`, ZIP трёх модулей.
 2. **Установка:** `adb install manager-debug.apk demo-host-debug.apk`.
 3. **Патч демо-хоста:** TModules → Патчер → выбрать demo-host APK → план
-   (профиль, точка входа `DemoHostApplication` → RuntimeApplication, ABI) →
+   (профиль, bootstrap внутри `DemoHostApplication`, ABI) →
    патч → подпись разработческим ключом → verify → результат в
    `/storage/emulated/0/tmoduled`. Повторный патч того же входа идемпотентен
    (PAT-11), записи платформы заменяются (REPLACE).
@@ -98,9 +96,9 @@
 ## 26.3 Ограничения первой поставки (честно)
 
 - **B-001 не закрыт** (нет реального stack trace) — см. `docs/B-001.md`;
-- **native hook backend** (перехват ART через .so) не реализован: контракт и
-  диагностика есть, `hooks().isAvailable()` честно возвращает false, патч без
-  `.so` возможен и предупреждает в плане (ADR-0001, §27);
+- **native hook backend** — Pine 0.3.0 включён в payload для arm64-v8a и
+  armeabi-v7a. Доступность проверяется инициализацией native-кода; API выше 35
+  отклоняется. Проверка реальных ART-хуков в TikTok на ARM-устройстве ещё нужна;
 - **НФТ не замерены** (нет эталонного устройства) — методика готова
   (`docs/NFR_METHOD.md`);
 - **descriptor'ы в каталоге** появятся с первым релизом (скрипт генерации
@@ -113,13 +111,13 @@
 - `manager-debug.apk` — TModules;
 - `demo-host-debug.apk` — тестовый хост;
 - `sample-module.zip`, `region-module.zip`, `inapp-manager.zip` — пакеты
-  модулей (ровно module.json + classes.dex);
+  модулей (module.json + classes.dex + default-config.txt);
 - внутри APK менеджера: `assets/tmoduled/runtime-classes.dex` (payload
   патчера) и `assets/tmoduled/bundled/*.zip` (комплектные модули).
 
 ## 26.5 Что нужно от заказчика для завершения
 
 1. Реальный stack trace B-001 + эталонное устройство с TikTok (ADR-0006);
-2. решение по native hook backend (§27);
+2. приёмка Pine, модулей и перезапуска на ARM-устройстве с Android API 28–35;
 3. решение по production-подписи (ADR-0002) и лицензии (ADR-0007);
 4. подтверждение адреса каталога (ADR-0005).

@@ -1,0 +1,18 @@
+# Region module factory config.
+# Leave country and language fields empty to keep the host settings unchanged.
+# Example: region=US and simCountry=GB select independent network and SIM profiles.
+enabled=true
+region=
+simCountry=
+language=
+
+# Empty operator fields use the selected country profiles.
+simOperator=
+operatorName=
+networkOperator=
+networkOperatorName=
+
+# Empty values choose automatically based on the country profiles.
+fakeSim=
+networkRoaming=
+verifyServerResponse=false

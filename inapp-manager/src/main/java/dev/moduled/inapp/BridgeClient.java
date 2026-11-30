@@ -48,7 +48,7 @@ public final class BridgeClient {
         static BridgeResult of(Bundle bundle) {
             if (bundle == null) {
                 return new BridgeResult(true, false, "BRIDGE_NO_RESPONSE",
-                        "Мост не ответил (provider вернул null)", null);
+                        "Bridge did not respond (provider returned null)", null);
             }
             boolean ok = bundle.getBoolean(KEY_OK, false);
             return new BridgeResult(true, ok,
@@ -84,13 +84,13 @@ public final class BridgeClient {
                     .call(android.net.Uri.parse("content://" + AUTHORITY), method, null, args);
             return BridgeResult.of(result);
         } catch (SecurityException e) {
-            return BridgeResult.unavailable("Нет доступа к мосту (подпись не совпадает "
-                    + "или permission не выдан): " + e.getMessage());
+            return BridgeResult.unavailable("Bridge access denied or caller is not a patched host: "
+                    + e.getMessage());
         } catch (IllegalArgumentException e) {
-            return BridgeResult.unavailable("Мост не зарегистрирован (TModules не установлен "
-                    + "или authority отсутствует): " + e.getMessage());
+            return BridgeResult.unavailable("Bridge not registered (TModules not installed "
+                    + "or authority missing): " + e.getMessage());
         } catch (Throwable t) {
-            return BridgeResult.unavailable("Мост недоступен: " + t);
+            return BridgeResult.unavailable("Bridge unavailable: " + t);
         }
     }
 }

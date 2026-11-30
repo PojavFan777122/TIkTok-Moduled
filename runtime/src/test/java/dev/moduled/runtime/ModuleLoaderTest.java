@@ -135,7 +135,7 @@ public class ModuleLoaderTest {
         ModuleRuntimeState state = states.get(0);
         assertEquals(ModuleRuntimeState.State.ERROR, state.state);
         assertTrue("needsRestart must be set when hooks were installed", state.needsRestart);
-        assertTrue(state.message.contains("требуется перезапуск"));
+        assertTrue(state.message.contains("restart required"));
         assertEquals(1, state.hooksInstalled);
     }
 
@@ -154,7 +154,7 @@ public class ModuleLoaderTest {
         List<ModuleRuntimeState> states = loader(false).loadAll(List.of(
                 module("e.notamodule", 1, "dev.moduled.runtime.fixture.NotAModule", "")));
         assertEquals(ModuleRuntimeState.State.ERROR, states.get(0).state);
-        assertTrue(states.get(0).message.contains("не реализует"));
+        assertTrue(states.get(0).message.contains("does not implement"));
     }
 
     @Test
@@ -162,7 +162,7 @@ public class ModuleLoaderTest {
         List<ModuleRuntimeState> states = loader(false).loadAll(List.of(
                 module("f.absent", 1, "dev.moduled.runtime.fixture.DoesNotExist", "")));
         assertEquals(ModuleRuntimeState.State.ERROR, states.get(0).state);
-        assertTrue(states.get(0).message.contains("не найден"));
+        assertTrue(states.get(0).message.contains("not found"));
     }
 
     @Test
@@ -172,7 +172,7 @@ public class ModuleLoaderTest {
                 new File(tmp.getRoot(), "missing/classes.dex"), "h", new byte[0], "c", 1L);
         List<ModuleRuntimeState> states = loader(false).loadAll(List.of(module));
         assertEquals(ModuleRuntimeState.State.ERROR, states.get(0).state);
-        assertTrue(states.get(0).message.contains("DEX отсутствует"));
+        assertTrue(states.get(0).message.contains("DEX missing"));
     }
 
     /** RUN-06: стабильная сортировка по ID независимо от порядка в снимке. */

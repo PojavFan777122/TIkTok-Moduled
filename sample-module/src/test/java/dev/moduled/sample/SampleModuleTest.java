@@ -222,9 +222,9 @@ public class SampleModuleTest {
         module.onLoad(context(new StubSnapshot("enabled=true"), logger));
         assertTrue(module.isLoaded());
         String log = String.join("\n", logger.lines);
-        assertTrue(log.contains("демонстрационный режим=true"));
+        assertTrue(log.contains("demo mode=true"));
         // Backend недоступен — модуль честно сообщает об этом, а не имитирует хук.
-        assertTrue(log.contains("Hook backend недоступен"));
+        assertTrue(log.contains("Hook backend unavailable"));
     }
 
     @Test
@@ -233,7 +233,7 @@ public class SampleModuleTest {
         SampleModule module = new SampleModule();
         module.onLoad(context(new StubSnapshot(""), logger));
         assertTrue(module.isLoaded());
-        assertTrue(String.join("\n", logger.lines).contains("демонстрационный режим=false"));
+        assertTrue(String.join("\n", logger.lines).contains("demo mode=false"));
     }
 
     @Test

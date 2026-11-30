@@ -124,4 +124,26 @@ public class CrashReporterTest {
         String text = new String(Files.readAllBytes(saved.toPath()), StandardCharsets.UTF_8);
         assertTrue(text.contains("отчёт на русском"));
     }
+
+    @Test
+    public void crashCallbackRunsAfterReportAndStillDelegatesWhenItFails() throws IOException {
+        CrashReporter reporter = reporter(tmp.newFolder("callback"));
+        Thread.UncaughtExceptionHandler original = Thread.getDefaultUncaughtExceptionHandler();
+        final boolean[] delegated = {false};
+        try {
+            Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> delegated[0] = true);
+            var installed = reporter.install("p", "s", false, () -> {
+                assertNotNull(reporter.readLatest());
+                throw new IllegalStateException("callback failure");
+            });
+            try {
+                installed.uncaughtException(Thread.currentThread(), new RuntimeException("crash"));
+            } catch (IllegalStateException expected) {
+                assertEquals("callback failure", expected.getMessage());
+            }
+            assertTrue(delegated[0]);
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(original);
+        }
+    }
 }

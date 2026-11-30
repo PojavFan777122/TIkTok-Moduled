@@ -7,6 +7,7 @@ import dev.moduled.core.JsonWriter;
 import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
 import dev.moduled.core.UrlPolicy;
+import dev.moduled.manager.repo.OfficialRepository;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +54,26 @@ public final class RepositoryStore {
         return new ArrayList<>(sources);
     }
 
+    /** One-time migration; preserves custom sources and a deliberately disabled official source. */
+    public Result<Void> initializeOfficialSource(SettingsStore settings) {
+        if (settings.getBoolean("officialRepositoryV2Seeded", false)) return Result.ok(null);
+        Source old = find(OfficialRepository.LEGACY_CATALOG_URL);
+        Source current = find(OfficialRepository.CATALOG_URL);
+        if (current == null) {
+            current = new Source(OfficialRepository.CATALOG_URL, "TikTok Moduled — official", old == null || old.enabled);
+            sources.add(0, current);
+        }
+        if (old != null) {
+            sources.remove(old);
+            deleteCache(old.url); // The old cache is not authenticated by the new source.
+        }
+        Result<Void> saved = flushSources();
+        if (!saved.isOk()) return saved;
+        Result<Void> legacy = settings.setBoolean("catalogDefaultSourceSeeded", true);
+        if (!legacy.isOk()) return legacy;
+        return settings.setBoolean("officialRepositoryV2Seeded", true);
+    }
+
     /** Каталог хранилища источников: нужен тестам и экспорту диагностики. */
     public File directoryForTest() {
         return directory.toFile();
@@ -65,7 +86,7 @@ public final class RepositoryStore {
         }
         for (Source source : sources) {
             if (source.url.equals(url)) {
-                return Result.fail("REPOSITORY_DUPLICATE", "Источник уже добавлен: " + url);
+                return Result.fail("REPOSITORY_DUPLICATE", "Source already added: " + url);
             }
         }
         String effectiveName = name != null && !name.isEmpty() ? name : hostOf(url);
@@ -76,7 +97,7 @@ public final class RepositoryStore {
     public Result<Void> removeSource(String url) {
         boolean removed = sources.removeIf(source -> source.url.equals(url));
         if (!removed) {
-            return Result.fail("REPOSITORY_NOT_FOUND", "Источник не найден: " + url);
+            return Result.fail("REPOSITORY_NOT_FOUND", "Source not found: " + url);
         }
         deleteCache(url);
         return flushSources();
@@ -89,21 +110,21 @@ public final class RepositoryStore {
                 return flushSources();
             }
         }
-        return Result.fail("REPOSITORY_NOT_FOUND", "Источник не найден: " + url);
+        return Result.fail("REPOSITORY_NOT_FOUND", "Source not found: " + url);
     }
 
     /** Сохраняет валидный каталог источника в кеш вместе с датой обновления. */
     public Result<Void> cacheCatalog(String url, byte[] catalogJson) {
         Source source = find(url);
         if (source == null) {
-            return Result.fail("REPOSITORY_NOT_FOUND", "Источник не найден: " + url);
+            return Result.fail("REPOSITORY_NOT_FOUND", "Source not found: " + url);
         }
         if (catalogJson == null || catalogJson.length == 0) {
-            return Result.fail("CATALOG_EMPTY", "Пустой каталог не кешируется");
+            return Result.fail("CATALOG_EMPTY", "An empty catalog cannot be cached");
         }
         if (catalogJson.length > Limits.MAX_CATALOG_BYTES) {
             return Result.fail("CATALOG_TOO_LARGE",
-                    "Каталог больше " + Limits.MAX_CATALOG_BYTES + " байт");
+                    "Catalog exceeds " + Limits.MAX_CATALOG_BYTES + " bytes");
         }
         Result<CatalogIndex> validated = CatalogIndex.validate(catalogJson);
         if (!validated.isOk()) {
@@ -122,9 +143,9 @@ public final class RepositoryStore {
     public Result<Void> recordError(String url, String message) {
         Source source = find(url);
         if (source == null) {
-            return Result.fail("REPOSITORY_NOT_FOUND", "Источник не найден: " + url);
+            return Result.fail("REPOSITORY_NOT_FOUND", "Source not found: " + url);
         }
-        source.lastError = message != null ? message : "неизвестная ошибка";
+        source.lastError = message != null ? message : "unknown error";
         return flushSources();
     }
 
@@ -132,20 +153,20 @@ public final class RepositoryStore {
     public Result<CachedCatalog> cachedCatalog(String url) {
         Path cache = cacheFile(url);
         if (!Files.isRegularFile(cache)) {
-            return Result.fail("CATALOG_NO_CACHE", "Кеш каталога отсутствует для " + url);
+            return Result.fail("CATALOG_NO_CACHE", "No cached catalog for " + url);
         }
         try {
             byte[] data = Files.readAllBytes(cache);
             Result<CatalogIndex> index = CatalogIndex.validate(data);
             if (!index.isOk()) {
                 return Result.fail(index.errorCode(),
-                        "Кеш каталога повреждён: " + index.errorMessage());
+                        "Cached catalog is damaged: " + index.errorMessage());
             }
             Source source = find(url);
             long updated = source != null ? source.lastUpdatedMs : Files.getLastModifiedTime(cache).toMillis();
             return Result.ok(new CachedCatalog(index.value(), updated));
         } catch (IOException e) {
-            return Result.fail("CATALOG_UNREADABLE", "Кеш не читается: " + e.getMessage());
+            return Result.fail("CATALOG_UNREADABLE", "Could not read cache: " + e.getMessage());
         }
     }
 

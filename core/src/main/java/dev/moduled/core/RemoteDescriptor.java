@@ -97,7 +97,7 @@ public final class RemoteDescriptor {
                 default:
                     return Result.fail("DESCRIPTOR_UNKNOWN_FIELD",
                             "Unknown descriptor field: " + key
-                                    + " (новые поля требуют новой версии схемы)");
+                                + " (new fields require a new schema version)");
             }
         }
 

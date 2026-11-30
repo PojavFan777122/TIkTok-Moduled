@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import dev.moduled.manager.repo.OfficialRepository;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -28,6 +29,35 @@ public class RepositoryStoreTest {
     @Before
     public void setUp() throws IOException {
         repositories = new RepositoryStore(tmp.newFolder("repository"));
+    }
+
+    @Test
+    public void seedsOfficialSourceAlongsideCustomSourcesOnlyOnce() throws IOException {
+        SettingsStore settings = new SettingsStore(tmp.newFile("settings"));
+        assertTrue(repositories.addSource("https://custom.example/catalog.json", "Custom").isOk());
+        assertTrue(repositories.initializeOfficialSource(settings).isOk());
+        assertEquals(OfficialRepository.CATALOG_URL, repositories.sources().get(0).url);
+        assertEquals(2, repositories.sources().size());
+        assertTrue(repositories.removeSource(OfficialRepository.CATALOG_URL).isOk());
+        assertTrue(repositories.initializeOfficialSource(settings).isOk());
+        assertEquals(1, repositories.sources().size()); // Do not resurrect user-deleted sources.
+    }
+
+    @Test
+    public void migratesOldDefaultWithoutEnablingItOrChangingCustomSources() throws IOException {
+        SettingsStore settings = new SettingsStore(tmp.newFile("settings"));
+        settings.setBoolean("catalogDefaultSourceSeeded", true);
+        repositories.addSource(OfficialRepository.LEGACY_CATALOG_URL, "Old");
+        repositories.setEnabled(OfficialRepository.LEGACY_CATALOG_URL, false);
+        repositories.addSource("https://custom.example/catalog.json", "Custom");
+        repositories.setEnabled("https://custom.example/catalog.json", false);
+        assertTrue(repositories.initializeOfficialSource(settings).isOk());
+        List<RepositoryStore.Source> sources = new RepositoryStore(repositories.directoryForTest()).sources();
+        assertEquals(2, sources.size());
+        assertEquals(OfficialRepository.CATALOG_URL, sources.get(0).url);
+        assertFalse(sources.get(0).enabled);
+        assertEquals("Custom", sources.get(1).name);
+        assertFalse(sources.get(1).enabled);
     }
 
     @Test

@@ -24,14 +24,14 @@ public final class RepatchDetector {
 
         public String toText() {
             if (!repatched) {
-                return "Вход не изменялся платформой: маркеры не найдены.";
+                return "Input not modified by the platform: no markers found.";
             }
-            StringBuilder sb = new StringBuilder("Вход уже изменён платформой. Маркеры:\n");
+            StringBuilder sb = new StringBuilder("Input already modified by the platform. Markers:\n");
             for (String marker : markers) {
                 sb.append("  • ").append(marker).append('\n');
             }
-            sb.append("Повторный патч выполняется идемпотентно: правки manifest ")
-                    .append("не дублируются, а маркерные записи заменяются новыми версиями.");
+            sb.append("Repatching is idempotent: manifest changes ")
+                    .append("are not duplicated, and marker entries are replaced with new versions.");
             return sb.toString();
         }
     }
@@ -47,7 +47,7 @@ public final class RepatchDetector {
             markers.add("android:name application = " + analysis.applicationName);
         }
         if (apk != null && ApkAnalyzer.dexContainsRuntimeMarker(apk)) {
-            markers.add(ApkAnalyzer.MARKER_RUNTIME_CLASS + " найден в DEX");
+                markers.add(ApkAnalyzer.MARKER_RUNTIME_CLASS + " found in DEX");
         }
         List<String> unique = new ArrayList<>();
         for (String marker : markers) {

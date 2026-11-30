@@ -9,9 +9,8 @@ import java.util.List;
  *
  * <p>Порядок предпочтения: существующее {@code android:name} application класса
  * (его нужно сохранить — PAT-10), иначе стандартный {@code android.app.Application}.
- * Runtime всегда вставляется как {@code Application} через замену имени класса
- * и последующий вызов оригинала, а не через добавление нового компонента: это
- * единственный надёжный способ запустить код в процессе хоста.</p>
+ * В существующий Application внедряется вызов bootstrap после attachBaseContext.
+ * Если своего Application нет, в manifest вставляется runtime Application.</p>
  */
 public final class EntryPointAnalysis {
 
@@ -19,6 +18,8 @@ public final class EntryPointAnalysis {
     public enum Strategy {
         /** В manifest есть пользовательский Application: оборачиваем его. */
         WRAP_EXISTING_APPLICATION,
+        /** Bootstrap is inserted into the original Application's DEX. */
+        INJECT_EXISTING_APPLICATION,
         /** Пользовательского Application нет: вставляем runtime напрямую. */
         INSERT_APPLICATION,
         /** Manifest не читается: патч невозможен. */
@@ -60,38 +61,46 @@ public final class EntryPointAnalysis {
         // расширяется: патч не добавляет новых разрешений.
         String original = restoredOriginalApplicationName != null
                 ? restoredOriginalApplicationName : analysis.applicationName;
+        if (original != null && !original.isEmpty()) {
+            if (original.startsWith(".")) {
+                original = analysis.packageId + original;
+            } else if (!original.contains(".")) {
+                original = analysis.packageId + "." + original;
+            }
+        }
         Strategy strategy;
-        if (original == null || original.isEmpty()) {
+        if (original == null || original.isEmpty() || "android.app.Application".equals(original)) {
             strategy = Strategy.INSERT_APPLICATION;
-            notes.add("В manifest нет android:name у <application>: будет вставлен класс runtime.");
+            notes.add("Manifest <application> has no android:name: the runtime class will be inserted.");
         } else if (original.startsWith("dev.moduled.runtime.")) {
             strategy = Strategy.WRAP_EXISTING_APPLICATION;
-            notes.add("В manifest уже указан класс runtime (" + original
-                    + ") — вход ранее изменён (PAT-11).");
+            notes.add("Manifest already specifies the runtime class (" + original
+                    + "): input previously modified (PAT-11).");
         } else {
-            strategy = Strategy.WRAP_EXISTING_APPLICATION;
-            notes.add("Сохраняется существующий Application: " + original
-                    + ". Runtime оборачивает его и вызывает оригинал после инициализации.");
+            strategy = Strategy.INJECT_EXISTING_APPLICATION;
+            notes.add("Existing Application preserved: " + original
+                    + ". Bootstrap runs after attachBaseContext on the actual host instance.");
         }
         if (analysis.providerAuthorities.contains("dev.moduled.manager.bridge")) {
-            notes.add("Authority моста уже объявлена в APK: дубль не создаётся.");
+            notes.add("Bridge authority already declared in APK: no duplicate created.");
         }
         return new EntryPointAnalysis(strategy, original,
-                "dev.moduled.runtime.RuntimeApplication", permissions, notes);
+                strategy == Strategy.INJECT_EXISTING_APPLICATION ? original
+                        : "dev.moduled.runtime.RuntimeApplication", permissions, notes);
     }
 
     public String toText() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Точка запуска: ").append(strategy).append('\n');
-        sb.append("  класс runtime: ").append(runtimeClassName).append('\n');
+        sb.append("Entry point: ").append(strategy).append('\n');
+        sb.append("  runtime class: ").append(runtimeClassName).append('\n');
         if (originalApplicationName != null && !originalApplicationName.isEmpty()) {
-            sb.append("  оригинальный Application: ").append(originalApplicationName).append('\n');
+            sb.append("  original Application: ").append(originalApplicationName).append('\n');
         }
-        sb.append("  добавляемые разрешения: ")
-                .append(requiredPermissions.isEmpty() ? "(не добавляются)" : requiredPermissions)
+        sb.append("  added permissions: ")
+                .append(requiredPermissions.isEmpty() ? "(none)" : requiredPermissions)
                 .append('\n');
         for (String note : notes) {
-            sb.append("  примечание: ").append(note).append('\n');
+            sb.append("  note: ").append(note).append('\n');
         }
         return sb.toString();
     }

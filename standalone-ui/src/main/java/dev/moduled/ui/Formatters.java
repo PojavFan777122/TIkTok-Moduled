@@ -12,37 +12,37 @@ public final class Formatters {
     /** Возраст снимка или события в понятных человеку единицах. */
     public static String humanAge(long ageMs) {
         if (ageMs < 0) {
-            return "неизвестно";
+            return "unknown";
         }
         long seconds = ageMs / 1000;
         if (seconds < 5) {
-            return "только что";
+            return "just now";
         }
         if (seconds < 60) {
-            return seconds + " с назад";
+            return seconds + " s ago";
         }
         long minutes = seconds / 60;
         if (minutes < 60) {
-            return minutes + " мин назад";
+            return minutes + " min ago";
         }
         long hours = minutes / 60;
         if (hours < 24) {
-            return hours + " ч назад";
+            return hours + " h ago";
         }
         long days = hours / 24;
-        return days + " дн назад";
+        return days + " d ago";
     }
 
     /** Размер в байтах — человекочитаемо, но без потери смысла лимитов. */
     public static String humanSize(long bytes) {
         if (bytes < 0) {
-            return "неизвестно";
+            return "unknown";
         }
         if (bytes < 1024) {
-            return bytes + " Б";
+            return bytes + " B";
         }
         double value = bytes;
-        String[] units = {"КиБ", "МиБ", "ГиБ"};
+        String[] units = {"KiB", "MiB", "GiB"};
         int unit = -1;
         while (value >= 1024 && unit < units.length - 1) {
             value /= 1024;
@@ -56,7 +56,7 @@ public final class Formatters {
 
     /** Точное число байтов всегда показывается рядом: лимит конфига байтовый (CFG-01). */
     public static String sizeWithBytes(long bytes) {
-        return humanSize(bytes) + " (" + bytes + " байт)";
+        return humanSize(bytes) + " (" + bytes + " bytes)";
     }
 
     /** Короткий fingerprint SHA-256 для карточки доверия (ТЗ §14.2). */
@@ -84,7 +84,7 @@ public final class Formatters {
 
     /** Текст состояния «ожидает перезапуска» (ТЗ §11, §12 CFG-09). */
     public static String pendingRestart(boolean pending) {
-        return pending ? "Применится после перезапуска" : "";
+        return pending ? "Applies after restart" : "";
     }
 
     /** Доля выполненной работы — только реальная, без фиктивных процентов (ТЗ §7.5). */

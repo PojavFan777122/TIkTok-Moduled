@@ -4,6 +4,7 @@ import android.app.Application;
 import android.os.Process;
 import dev.moduled.core.CrashReports;
 import dev.moduled.manager.storage.SettingsStore;
+import dev.moduled.manager.storage.RepositoryStore;
 import dev.moduled.ui.ThemeApplier;
 import dev.moduled.ui.ThemeMode;
 import java.io.File;
@@ -36,6 +37,9 @@ public final class TModulesApplication extends Application {
 
         try {
             settings = new SettingsStore(new File(storageRoot, "settings.txt"));
+            dev.moduled.core.Result<Void> repository =
+                    new RepositoryStore(repositoryRoot()).initializeOfficialSource(settings);
+            if (!repository.isOk()) startupError = repository.errorMessage();
             ThemeApplier.apply(this, ThemeMode.fromStorage(
                     settings.getString(SettingsStore.KEY_THEME, ThemeMode.SYSTEM.name())));
         } catch (Throwable t) {

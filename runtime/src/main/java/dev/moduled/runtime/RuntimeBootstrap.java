@@ -37,6 +37,7 @@ public final class RuntimeBootstrap {
 
     private volatile RuntimeDiagnostics diagnostics;
     private volatile SnapshotData snapshotData;
+    private RestartCoordinator restartCoordinator;
 
     private RuntimeBootstrap(RuntimeOptions options) {
         this.options = options;
@@ -62,7 +63,7 @@ public final class RuntimeBootstrap {
         synchronized (LOCK) {
             if (instance != null) {
                 instance.log.log(RuntimeEvent.BOOTSTRAP_SKIPPED, null,
-                        "Повторный вызов init() в том же процессе проигнорирован (RUN-01)");
+                        "Repeated init() in the same process ignored (RUN-01)");
                 return instance;
             }
             RuntimeBootstrap bootstrap = new RuntimeBootstrap(options);
@@ -83,17 +84,35 @@ public final class RuntimeBootstrap {
         long startedAt = System.currentTimeMillis();
         boolean onMainThread = Looper.getMainLooper().isCurrentThread();
         log.log(RuntimeEvent.BOOTSTRAP_START, null,
-                "runtime " + RuntimeVersion.VERSION + ", процесс " + options.processName
-                        + ", основной=" + options.mainProcess
-                        + ", поток=" + (onMainThread ? "main" : "background"));
-
-        // §18.2: отчёт сохраняется локально до передачи исходному обработчику.
-        crashReporter.install(options.processName, log.sessionId(),
-                safeModeController.isSafeModeActive());
+                "runtime " + RuntimeVersion.VERSION + ", process " + options.processName
+                        + ", main=" + options.mainProcess
+                        + ", thread=" + (onMainThread ? "main" : "background"));
 
         collectExitHistory();
 
         boolean safeMode = safeModeController.isSafeModeActive();
+        // API 30+ records Java/native crashes through exit history. On 28–29 the
+        // uncaught handler persists a Java event instead, never counting the same crash twice.
+        crashReporter.install(options.processName, log.sessionId(), safeMode, () -> {
+            if (android.os.Build.VERSION.SDK_INT < 30) {
+                safeModeController.recordCrashEvent("java-" + log.sessionId());
+            }
+        });
+        android.app.Application application = options.hostContext instanceof android.app.Application
+                ? (android.app.Application) options.hostContext
+                : (options.hostContext.getApplicationContext() instanceof android.app.Application
+                ? (android.app.Application) options.hostContext.getApplicationContext() : null);
+        if (application != null && options.mainProcess) {
+            if (safeMode) {
+                new SafeModeNotifier(application, log).register();
+            } else {
+                new LaunchHealthMonitor(application, () -> {
+                    safeModeController.policy().recordHealthyLaunch();
+                    log.log(RuntimeEvent.BOOTSTRAP_DONE, null,
+                            "Launch healthy after 30 seconds in foreground; crash streak reset");
+                }).register();
+            }
+        }
 
         SnapshotData data = null;
         Result<SnapshotData> bridgeResult = new BridgeSnapshotSource(
@@ -103,15 +122,15 @@ public final class RuntimeBootstrap {
             data = bridgeResult.value();
         } else {
             log.log(RuntimeEvent.SNAPSHOT_UNAVAILABLE, null,
-                    "Мост недоступен (" + bridgeResult.errorCode() + ": "
-                            + bridgeResult.errorMessage() + "); пробуем локальный снимок");
+                    "Bridge unavailable (" + bridgeResult.errorCode() + ": "
+                            + bridgeResult.errorMessage() + "); trying local snapshot");
             Result<SnapshotData> cached =
                     new CachedSnapshotSource(options.storageRoot, log).load(safeMode);
             if (cached.isOk()) {
                 data = cached.value();
             } else {
                 log.log(RuntimeEvent.SNAPSHOT_UNAVAILABLE, null,
-                        "Локальный снимок тоже недоступен: " + cached.errorCode()
+                        "Local snapshot also unavailable: " + cached.errorCode()
                                 + " — " + cached.errorMessage());
             }
         }
@@ -123,18 +142,18 @@ public final class RuntimeBootstrap {
             moduleStates.addAll(loader.loadAll(data.modules));
         } else if (safeMode) {
             log.log(RuntimeEvent.SAFE_MODE_ACTIVE, null,
-                    "Модули не загружаются: safe mode блокирует пользовательские и комплектные пакеты");
+                    "Modules not loaded: safe mode blocks user and bundled packages");
         }
 
         long elapsed = System.currentTimeMillis() - startedAt;
         if (onMainThread && elapsed > 100) {
             // RUN-04: ранняя синхронная работа измеряется; превышение видно в логах.
             log.log(RuntimeEvent.BOOTSTRAP_DONE, null,
-                    "ВНИМАНИЕ: bootstrap на основном потоке занял " + elapsed
-                            + " ms — требуется перенос или оптимизация");
+                    "WARNING: main-thread bootstrap took " + elapsed
+                            + " ms; moving work off the main thread or optimization required");
         }
         log.log(RuntimeEvent.BOOTSTRAP_DONE, null,
-                "bootstrap завершён за " + elapsed + " ms; модулей в состояниях: "
+                "bootstrap completed in " + elapsed + " ms; module states: "
                         + moduleStates.size());
 
         this.diagnostics = buildDiagnostics(elapsed);
@@ -142,14 +161,13 @@ public final class RuntimeBootstrap {
 
     /** CR-06: учет подтверждённых сбоев из истории выходов процесса. */
     private void collectExitHistory() {
-        long sinceWallMs = System.currentTimeMillis() - CrashPolicy.WINDOW_MS * 6;
         List<CrashPolicy.Event> events = ApplicationExitInfoCollector.collect(
-                options.hostContext, options.processName, sinceWallMs);
+                options.hostContext, options.processName, 0);
         for (CrashPolicy.Event event : events) {
             safeModeController.recordEvent(event);
         }
         log.log(RuntimeEvent.CRASH_REPORTED, null,
-                "История выходов: учтено событий " + events.size() + "; "
+                "Exit history: events recorded " + events.size() + "; "
                         + ApplicationExitInfoCollector.coverageDescription());
     }
 
@@ -214,6 +232,14 @@ public final class RuntimeBootstrap {
         return snapshotData;
     }
 
+    public synchronized RestartCoordinator restartCoordinator() {
+        if (restartCoordinator == null) {
+            restartCoordinator = new RestartCoordinator(options.hostContext, new RestartRateLimiter(), log,
+                    safeModeController.isSafeModeActive());
+        }
+        return restartCoordinator;
+    }
+
     /**
      * Явный выход из safe mode (CR-07). Доступен минимальной части runtime,
      * которая остаётся в safe mode для диагностики и восстановления; модули в
@@ -221,6 +247,10 @@ public final class RuntimeBootstrap {
      */
     public void resetSafeMode(String requestedBy) {
         safeModeController.reset(requestedBy);
+        SafeModeNotifier.cancel(options.hostContext);
+        synchronized (this) {
+            restartCoordinator = null;
+        }
         diagnostics = buildDiagnostics(0);
     }
 
@@ -295,8 +325,7 @@ public final class RuntimeBootstrap {
 
         @Override
         public RestartCoordinator restartCoordinator() {
-            return new RestartCoordinator(options.hostContext, new RestartRateLimiter(), log,
-                    safeModeController.isSafeModeActive());
+            return RuntimeBootstrap.this.restartCoordinator();
         }
     }
 }

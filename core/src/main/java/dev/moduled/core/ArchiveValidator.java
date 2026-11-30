@@ -32,6 +32,8 @@ import java.util.zip.ZipFile;
  */
 public final class ArchiveValidator {
 
+    public static final String DEFAULT_CONFIG_ENTRY = "default-config.txt";
+
     private static final long EOCD_SIGNATURE = 0x06054B50L;
     private static final long CD_SIGNATURE = 0x02014B50L;
     private static final int EOCD_MIN_SIZE = 22;
@@ -129,21 +131,24 @@ public final class ArchiveValidator {
         return Result.ok(new ValidatedArchive(entries));
     }
 
-    /**
-     * Проверка пакета модуля v1 (ТЗ §10.1): ровно {@code module.json} и
-     * {@code classes.dex} в корне архива. Ресурсы, дополнительные DEX, каталоги
-     * и native-библиотеки — только в будущей версии формата v2.
-     */
+    /** Validates a module package, including its optional factory config. */
     public static Result<ModuleManifest> validateModulePackage(Path zipPath) {
         Result<ValidatedArchive> archive = validate(zipPath);
         if (!archive.isOk()) {
             return Result.fail(archive.errorCode(), archive.errorMessage());
         }
-        Map<String, byte[]> entries = archive.value().entries;
-        if (entries.size() != 2 || !entries.containsKey("module.json")
+        return validateModuleContents(archive.value());
+    }
+
+    /** Shares package checks with installation without reading the ZIP twice. */
+    public static Result<ModuleManifest> validateModuleContents(ValidatedArchive archive) {
+        Map<String, byte[]> entries = archive.entries;
+        int expectedSize = entries.containsKey(DEFAULT_CONFIG_ENTRY) ? 3 : 2;
+        if (entries.size() != expectedSize || !entries.containsKey("module.json")
                 || !entries.containsKey("classes.dex")) {
             return Result.fail("PACKAGE_LAYOUT",
-                    "Module v1 package must contain exactly module.json and classes.dex in root, got: "
+                    "Module package must contain module.json, classes.dex and optionally "
+                            + DEFAULT_CONFIG_ENTRY + " in root, got: "
                             + entries.keySet());
         }
         Result<ModuleManifest> manifest = ManifestValidator.validate(entries.get("module.json"));
@@ -153,6 +158,13 @@ public final class ArchiveValidator {
         Result<Void> dex = DexValidator.validate(entries.get("classes.dex"));
         if (!dex.isOk()) {
             return Result.fail(dex.errorCode(), dex.errorMessage());
+        }
+        byte[] defaults = entries.get(DEFAULT_CONFIG_ENTRY);
+        if (defaults != null) {
+            Result<Void> config = ConfigValidator.validate(defaults);
+            if (!config.isOk()) {
+                return Result.fail(config.errorCode(), "Invalid default config: " + config.errorMessage());
+            }
         }
         return manifest;
     }
@@ -193,6 +205,9 @@ public final class ArchiveValidator {
     private static long entryLimitFor(String name) {
         if ("module.json".equals(name)) {
             return Limits.MAX_DESCRIPTOR_BYTES;
+        }
+        if (DEFAULT_CONFIG_ENTRY.equals(name)) {
+            return Limits.MAX_CONFIG_BYTES;
         }
         return Limits.MAX_DEX_BYTES;
     }

@@ -6,6 +6,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import dev.moduled.core.Limits;
+import dev.moduled.core.Hashing;
+import dev.moduled.manager.repo.OfficialRepository;
 import dev.moduled.core.Result;
 import java.io.File;
 import java.io.IOException;
@@ -39,6 +41,40 @@ public class ModuleStoreTest {
     }
 
     @Test
+    public void officialInstallCanBeEnabledWithoutTrustWarningAndUpdatedWithoutReplacementPrompt() throws IOException {
+        File first = TestModulePackage.buildValid(packages, "v1.zip", "sample.module", "1.0", 1);
+        Result<InstallOutcome> result = store.install(InstallRequest.fromRepository(first, OfficialRepository.CATALOG_URL)
+                .archiveSha256(Hashing.sha256Hex(Files.readAllBytes(first.toPath())))
+                .trustConfirmed(true).build());
+        assertTrue(result.errorMessage(), result.isOk());
+        assertTrue(result.value().record.state.trustConfirmed);
+        assertFalse(result.value().record.state.enabled); // Installing is not an automatic enable.
+        assertTrue(store.setEnabled("sample.module", true).isOk());
+        assertTrue(store.writeConfig("sample.module", "country=us".getBytes(StandardCharsets.UTF_8)).isOk());
+        File second = TestModulePackage.buildValid(packages, "v2.zip", "sample.module", "1.1", 2);
+        Result<InstallOutcome> updated = store.install(InstallRequest.fromRepository(second, OfficialRepository.CATALOG_URL)
+                .trustConfirmed(true).build());
+        assertTrue(updated.errorMessage(), updated.isOk());
+        assertTrue(updated.value().record.state.trustConfirmed);
+        assertTrue(updated.value().record.state.enabled);
+        assertEquals("country=us", new String(store.readConfig("sample.module").value(), StandardCharsets.UTF_8));
+        assertEquals("INSTALL_REQUIRES_CONFIRMATION", store.install(InstallRequest.fromFile(second).build()).errorCode());
+    }
+
+    @Test
+    public void officialSourceDoesNotSilentlyReplaceLocalModuleOrAcceptWrongHash() throws IOException {
+        File first = TestModulePackage.buildValid(packages, "v1.zip", "sample.module", "1.0", 1);
+        assertTrue(install(first).isOk());
+        assertFalse(store.get("sample.module").value().state.trustConfirmed);
+        File second = TestModulePackage.buildValid(packages, "v2.zip", "sample.module", "1.1", 2);
+        assertEquals("INSTALL_REQUIRES_CONFIRMATION", store.install(InstallRequest.fromRepository(second,
+                OfficialRepository.CATALOG_URL).trustConfirmed(true).build()).errorCode());
+        assertEquals("INSTALL_HASH_MISMATCH", store.install(InstallRequest.fromRepository(second,
+                OfficialRepository.CATALOG_URL).trustConfirmed(true).archiveSha256("a".repeat(64)).build()).errorCode());
+        assertEquals(1L, store.get("sample.module").value().manifest.versionCode);
+    }
+
+    @Test
     public void installsNewModuleDisabledByDefault() throws IOException {
         File archive = TestModulePackage.buildValid(packages, "sample.zip",
                 "sample.module", "1.0.0", 1);
@@ -52,6 +88,7 @@ public class ModuleStoreTest {
         assertTrue(new File(record.directory, "classes.dex").isFile());
         assertTrue(new File(record.directory, "module.json").isFile());
         assertTrue(new File(record.directory, "config.txt").isFile());
+        assertTrue(new File(record.directory, "default-config.txt").isFile());
         assertFalse("DEX hash must be computed", record.dexSha256.isEmpty());
     }
 
@@ -105,7 +142,7 @@ public class ModuleStoreTest {
         Result<InstallOutcome> blocked = install(second);
         assertFalse(blocked.isOk());
         assertEquals("INSTALL_REQUIRES_CONFIRMATION", blocked.errorCode());
-        assertTrue(blocked.errorMessage().contains("не доказывает"));
+        assertTrue(blocked.errorMessage().contains("does not confirm"));
 
         Result<InstallOutcome> confirmed = store.install(
                 InstallRequest.fromFile(second).confirmReplace(true).build());
@@ -291,5 +328,128 @@ public class ModuleStoreTest {
         assertTrue(result.value().record.state.bundled);
         assertTrue(result.value().enabled);
         assertEquals(ModuleState.Origin.BUNDLED, result.value().record.state.origin);
+    }
+
+    @Test
+    public void freshInstallUsesSeparateFactoryConfig() throws IOException {
+        byte[] defaults = "\uFEFFenabled=true\r\nkey=значение  ".getBytes(StandardCharsets.UTF_8);
+        File archive = TestModulePackage.buildValid(packages, "default.zip",
+                "sample.module", "1.0.0", 1, defaults);
+        Result<InstallOutcome> installed = install(archive);
+        assertTrue(installed.errorMessage(), installed.isOk());
+        assertFalse("Factory defaults are not a restored user config", installed.value().configRestored);
+        assertArrayEquals(defaults, store.readConfig("sample.module").value());
+        assertArrayEquals(defaults, store.readDefaultConfig("sample.module").value());
+
+        assertTrue(store.writeConfig("sample.module", "custom".getBytes(StandardCharsets.UTF_8)).isOk());
+        assertArrayEquals(defaults, store.readDefaultConfig("sample.module").value());
+        assertArrayEquals(defaults, store.resetConfig("sample.module").value());
+        assertArrayEquals(defaults, store.readConfig("sample.module").value());
+    }
+
+    @Test
+    public void resetUsesOnlyTheSelectedModulesDefaults() throws IOException {
+        byte[] firstDefaults = "region=US".getBytes(StandardCharsets.UTF_8);
+        byte[] secondDefaults = "enabled=true".getBytes(StandardCharsets.UTF_8);
+        assertTrue(install(TestModulePackage.buildValid(packages, "first.zip",
+                "first.module", "1.0.0", 1, firstDefaults)).isOk());
+        assertTrue(install(TestModulePackage.buildValid(packages, "second.zip",
+                "second.module", "1.0.0", 1, secondDefaults)).isOk());
+        byte[] custom = "custom=1".getBytes(StandardCharsets.UTF_8);
+        assertTrue(store.writeConfig("first.module", custom).isOk());
+        assertTrue(store.writeConfig("second.module", custom).isOk());
+        assertTrue(store.resetConfig("first.module").isOk());
+        assertArrayEquals(firstDefaults, store.readConfig("first.module").value());
+        assertArrayEquals(custom, store.readConfig("second.module").value());
+    }
+
+    @Test
+    public void updateRefreshesDefaultsButPreservesEvenAnEmptyUserConfig() throws IOException {
+        byte[] defaults = "region=US".getBytes(StandardCharsets.UTF_8);
+        assertTrue(install(TestModulePackage.buildValid(packages, "first.zip",
+                "sample.module", "1.0.0", 1, defaults)).isOk());
+        assertTrue(store.writeConfig("sample.module", new byte[0]).isOk());
+
+        byte[] updatedDefaults = "region=GB".getBytes(StandardCharsets.UTF_8);
+        File update = TestModulePackage.buildValid(packages, "second.zip",
+                "sample.module", "2.0.0", 2, updatedDefaults);
+        assertTrue(store.install(InstallRequest.fromFile(update).confirmReplace(true).build()).isOk());
+        assertArrayEquals(new byte[0], store.readConfig("sample.module").value());
+        assertArrayEquals(updatedDefaults, store.readDefaultConfig("sample.module").value());
+        assertTrue(store.resetConfig("sample.module").isOk());
+        assertArrayEquals(updatedDefaults, store.readConfig("sample.module").value());
+    }
+
+    @Test
+    public void reinstallKeepsExplicitlyEmptyConfigInsteadOfApplyingDefaults() throws IOException {
+        byte[] defaults = "enabled=true".getBytes(StandardCharsets.UTF_8);
+        File archive = TestModulePackage.buildValid(packages, "default.zip",
+                "sample.module", "1.0.0", 1, defaults);
+        assertTrue(install(archive).isOk());
+        assertTrue(store.writeConfig("sample.module", new byte[0]).isOk());
+        assertTrue(store.uninstall("sample.module", true).isOk());
+        assertTrue(store.hasKeptConfig("sample.module"));
+        Result<InstallOutcome> reinstalled = install(archive);
+        assertTrue(reinstalled.isOk());
+        assertTrue(reinstalled.value().configRestored);
+        assertArrayEquals(new byte[0], store.readConfig("sample.module").value());
+        assertTrue(store.resetConfig("sample.module").isOk());
+        assertArrayEquals(defaults, store.readConfig("sample.module").value());
+    }
+
+    @Test
+    public void deleteAllThenReinstallUsesFactoryConfig() throws IOException {
+        byte[] defaults = "enabled=true".getBytes(StandardCharsets.UTF_8);
+        File archive = TestModulePackage.buildValid(packages, "default.zip",
+                "sample.module", "1.0.0", 1, defaults);
+        assertTrue(install(archive).isOk());
+        assertTrue(store.writeConfig("sample.module", "custom".getBytes(StandardCharsets.UTF_8)).isOk());
+        assertTrue(store.uninstall("sample.module", false).isOk());
+        Result<InstallOutcome> reinstalled = install(archive);
+        assertTrue(reinstalled.isOk());
+        assertFalse(reinstalled.value().configRestored);
+        assertArrayEquals(defaults, store.readConfig("sample.module").value());
+    }
+
+    @Test
+    public void invalidFactoryConfigCannotReplaceAnInstalledModule() throws IOException {
+        byte[] defaults = "original".getBytes(StandardCharsets.UTF_8);
+        assertTrue(install(TestModulePackage.buildValid(packages, "first.zip",
+                "sample.module", "1.0.0", 1, defaults)).isOk());
+        byte[] custom = "custom".getBytes(StandardCharsets.UTF_8);
+        assertTrue(store.writeConfig("sample.module", custom).isOk());
+        File update = TestModulePackage.buildValid(packages, "second.zip",
+                "sample.module", "2.0.0", 2, new byte[] {(byte) 0xC3, 0x28});
+        Result<InstallOutcome> result = store.install(
+                InstallRequest.fromFile(update).confirmReplace(true).build());
+        assertEquals("CONFIG_NOT_UTF8", result.errorCode());
+        assertEquals(1L, store.get("sample.module").value().manifest.versionCode);
+        assertArrayEquals(custom, store.readConfig("sample.module").value());
+        assertArrayEquals(defaults, store.readDefaultConfig("sample.module").value());
+        assertEquals(0, store.cleanStaging());
+    }
+
+    @Test
+    public void damagedFactoryFileDoesNotOverwriteUserConfigOnReset() throws IOException {
+        assertTrue(install(TestModulePackage.buildValid(packages, "default.zip",
+                "sample.module", "1.0.0", 1, "original".getBytes(StandardCharsets.UTF_8))).isOk());
+        byte[] custom = "custom".getBytes(StandardCharsets.UTF_8);
+        assertTrue(store.writeConfig("sample.module", custom).isOk());
+        Files.write(store.root().resolve("sample.module/default-config.txt"),
+                new byte[] {(byte) 0xC3, 0x28});
+        assertEquals("CONFIG_NOT_UTF8", store.resetConfig("sample.module").errorCode());
+        assertArrayEquals(custom, store.readConfig("sample.module").value());
+    }
+
+    @Test
+    public void legacyModulesHaveEmptyFactoryDefaults() throws IOException {
+        assertTrue(install(TestModulePackage.buildValid(packages, "legacy.zip",
+                "sample.module", "1.0.0", 1)).isOk());
+        Files.delete(store.root().resolve("sample.module/default-config.txt"));
+        assertTrue(store.writeConfig("sample.module", "custom".getBytes(StandardCharsets.UTF_8)).isOk());
+        assertArrayEquals(new byte[0], store.readDefaultConfig("sample.module").value());
+        assertTrue(store.resetConfig("sample.module").isOk());
+        assertArrayEquals(new byte[0], store.readConfig("sample.module").value());
+        assertEquals("MODULE_NOT_FOUND", store.resetConfig("missing.module").errorCode());
     }
 }

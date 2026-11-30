@@ -15,8 +15,6 @@ import dev.moduled.core.Snapshot;
 import dev.moduled.core.SnapshotCodec;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileDescriptor;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -55,7 +53,7 @@ public final class BridgeSnapshotSource implements SnapshotSource {
     public Result<SnapshotData> load(boolean safeMode) {
         long startedAt = System.currentTimeMillis();
         log.log(RuntimeEvent.SNAPSHOT_REQUESTED, null,
-                "Запрос снимка через мост " + BridgeContract.AUTHORITY);
+                "Requesting snapshot through bridge " + BridgeContract.AUTHORITY);
         ContentResolver resolver = hostContext.getContentResolver();
         Bundle request = new Bundle();
         request.putString(BridgeContract.KEY_RUNTIME_VERSION, RuntimeVersion.VERSION);
@@ -67,19 +65,23 @@ public final class BridgeSnapshotSource implements SnapshotSource {
                     BridgeContract.METHOD_GET_SNAPSHOT, null, request);
         } catch (SecurityException e) {
             return Result.fail("BRIDGE_PERMISSION_DENIED",
-                    "Мост отклонил вызов (нет signature-доступа): " + e.getMessage());
+                    "Bridge rejected the call: " + e.getMessage());
         } catch (RuntimeException e) {
             return Result.fail("BRIDGE_UNAVAILABLE",
-                    "Менеджер недоступен: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                    "Manager unavailable: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
         if (response == null) {
-            return Result.fail("BRIDGE_EMPTY_RESPONSE", "Мост вернул пустой ответ");
+            return Result.fail("BRIDGE_EMPTY_RESPONSE", "Bridge returned an empty response");
+        }
+        if (!response.getBoolean(BridgeContract.KEY_OK, false)) {
+            return Result.fail(response.getString(BridgeContract.KEY_ERROR_CODE, "BRIDGE_REJECTED"),
+                    response.getString(BridgeContract.KEY_MESSAGE, "Bridge rejected snapshot request"));
         }
         String json = response.getString(BridgeContract.KEY_SNAPSHOT_JSON);
         Result<Snapshot> decoded = SnapshotCodec.decode(json);
         if (!decoded.isOk()) {
             log.log(RuntimeEvent.SNAPSHOT_REJECTED, null,
-                    "Снимок отклонён: " + decoded.errorCode() + " — " + decoded.errorMessage());
+                    "Snapshot rejected: " + decoded.errorCode() + " — " + decoded.errorMessage());
             return Result.fail(decoded.errorCode(), decoded.errorMessage());
         }
         Snapshot snapshot = decoded.value();
@@ -96,7 +98,7 @@ public final class BridgeSnapshotSource implements SnapshotSource {
             } else {
                 // RUN-07: ошибка одного пакета не останавливает остальные.
                 log.log(RuntimeEvent.MODULE_ERROR, entry.id,
-                        "Пакет не подготовлен: " + prepared.errorCode()
+                        "Package not prepared: " + prepared.errorCode()
                                 + " — " + prepared.errorMessage());
             }
         }
@@ -104,11 +106,11 @@ public final class BridgeSnapshotSource implements SnapshotSource {
         cacheSnapshot(json, snapshot);
         long elapsed = System.currentTimeMillis() - startedAt;
         log.log(RuntimeEvent.SNAPSHOT_IMPORTED, null,
-                "Снимок поколения " + snapshot.generation + " импортирован за " + elapsed
-                        + " ms; модулей подготовлено: " + modules.size());
+                "Snapshot generation " + snapshot.generation + " imported in " + elapsed
+                        + " ms; modules prepared: " + modules.size());
         if (stale) {
             log.log(RuntimeEvent.SNAPSHOT_STALE, null,
-                    "Менеджер сообщил, что снимок устарел (возраст "
+                    "Manager reported a stale snapshot (age "
                             + (System.currentTimeMillis() - snapshot.createdWallMs) + " ms)");
         }
         return Result.ok(new SnapshotData(snapshot, modules, stale,
@@ -125,15 +127,20 @@ public final class BridgeSnapshotSource implements SnapshotSource {
             return Result.fail(configResult.errorCode(), configResult.errorMessage());
         }
         byte[] configBytes = configResult.value();
-        Result<ModuleManifest> manifestResult = readManifest(entry.id);
+        Result<ModuleManifest> manifestResult = fetchManifest(entry);
         if (!manifestResult.isOk()) {
             return Result.fail(manifestResult.errorCode(), manifestResult.errorMessage());
         }
         ModuleManifest manifest = manifestResult.value();
-        if (manifest.versionCode != entry.versionCode) {
+        if (!entry.id.equals(manifest.id) || manifest.versionCode != entry.versionCode) {
             return Result.fail("MODULE_VERSION_MISMATCH",
-                    "Манифест модуля " + entry.id + " имеет versionCode " + manifest.versionCode
-                            + ", снимок ожидает " + entry.versionCode);
+                    "Module " + entry.id + " manifest has versionCode " + manifest.versionCode
+                            + "; snapshot expects " + entry.versionCode);
+        }
+        Result<Void> configSaved = dev.moduled.core.AtomicFile.write(
+                ModulePaths.configFile(storageRoot.toPath(), entry.id).value(), configBytes);
+        if (!configSaved.isOk()) {
+            return Result.fail(configSaved.errorCode(), configSaved.errorMessage());
         }
         return Result.ok(new ResolvedModule(manifest, dexResult.value(), entry.dexSha256,
                 configBytes, entry.configSha256, generation));
@@ -143,7 +150,7 @@ public final class BridgeSnapshotSource implements SnapshotSource {
         Result<File> local = ModulePaths.dexFile(storageRoot.toPath(), entry.id)
                 .isOk()
                 ? Result.ok(ModulePaths.dexFile(storageRoot.toPath(), entry.id).value().toFile())
-                : Result.fail("PATH_BAD_ID", "Недопустимый ID модуля: " + entry.id);
+                : Result.fail("PATH_BAD_ID", "Invalid module ID: " + entry.id);
         if (!local.isOk()) {
             return local;
         }
@@ -152,8 +159,11 @@ public final class BridgeSnapshotSource implements SnapshotSource {
             if (existing.isFile()) {
                 byte[] data = Files.readAllBytes(existing.toPath());
                 if (Hashing.sha256Hex(data).equalsIgnoreCase(entry.dexSha256)) {
+                    if (!existing.setWritable(false, false)) {
+                        return Result.fail("DEX_NOT_READ_ONLY", "Cannot protect cached DEX: " + existing);
+                    }
                     log.log(RuntimeEvent.MODULE_COPIED_TO_SNAPSHOT, entry.id,
-                            "DEX уже в private storage, хеш совпал");
+                            "DEX already in private storage; hash matches");
                     return Result.ok(existing);
                 }
                 // Файл остался от прошлой версии: делаем его записываемым для замены.
@@ -162,27 +172,23 @@ public final class BridgeSnapshotSource implements SnapshotSource {
             }
         } catch (IOException e) {
             log.log(RuntimeEvent.MODULE_ERROR, entry.id,
-                    "Не удалось прочитать локальный DEX: " + e.getMessage());
+                    "Could not read local DEX: " + e.getMessage());
         }
 
         ContentResolver resolver = hostContext.getContentResolver();
         Uri uri = Uri.parse(BridgeContract.dexUri(entry.id));
-        try (android.content.res.AssetFileDescriptor descriptor =
-                     resolver.openAssetFileDescriptor(uri, "r")) {
-            if (descriptor == null) {
-                return Result.fail("BRIDGE_NO_DEX", "Мост не отдал DEX для " + entry.id);
+        try (InputStream in = resolver.openInputStream(uri)) {
+            if (in == null) {
+                return Result.fail("BRIDGE_NO_DEX", "Bridge did not provide DEX for " + entry.id);
             }
-            FileDescriptor fd = descriptor.getFileDescriptor();
-            try (InputStream in = new FileInputStream(fd)) {
-                DexImporter importer = new DexImporter(storageRoot);
-                return importer.importDex(entry.id, entry.dexSha256, in);
-            }
+            DexImporter importer = new DexImporter(storageRoot);
+            return importer.importDex(entry.id, entry.dexSha256, in);
         } catch (SecurityException e) {
             return Result.fail("BRIDGE_PERMISSION_DENIED",
-                    "Мост отклонил чтение DEX " + entry.id + ": " + e.getMessage());
+                    "Bridge denied reading DEX for " + entry.id + ": " + e.getMessage());
         } catch (IOException | RuntimeException e) {
             return Result.fail("BRIDGE_DEX_FAILED",
-                    "Не удалось получить DEX " + entry.id + ": " + e);
+                    "Could not fetch DEX for " + entry.id + ": " + e);
         }
     }
 
@@ -190,19 +196,16 @@ public final class BridgeSnapshotSource implements SnapshotSource {
         ContentResolver resolver = hostContext.getContentResolver();
         Uri uri = Uri.parse(BridgeContract.configUri(entry.id));
         byte[] data;
-        try (android.content.res.AssetFileDescriptor descriptor =
-                     resolver.openAssetFileDescriptor(uri, "r")) {
-            if (descriptor == null) {
+        try (InputStream in = resolver.openInputStream(uri)) {
+            if (in == null) {
                 // Отсутствие конфига допустимо: пустой файл валиден (CFG-02).
                 data = new byte[0];
             } else {
-                try (InputStream in = new FileInputStream(descriptor.getFileDescriptor())) {
-                    data = readLimited(in, dev.moduled.core.Limits.MAX_CONFIG_BYTES);
-                }
+                data = readLimited(in, dev.moduled.core.Limits.MAX_CONFIG_BYTES);
             }
         } catch (SecurityException e) {
             return Result.fail("BRIDGE_PERMISSION_DENIED",
-                    "Мост отклонил чтение конфига " + entry.id + ": " + e.getMessage());
+                    "Bridge denied reading config for " + entry.id + ": " + e.getMessage());
         } catch (IOException | RuntimeException e) {
             // Конфиг мог отсутствовать у модуля, который его не использует.
             data = new byte[0];
@@ -210,32 +213,44 @@ public final class BridgeSnapshotSource implements SnapshotSource {
         Result<Void> valid = ConfigValidator.validate(data);
         if (!valid.isOk()) {
             return Result.fail(valid.errorCode(),
-                    "Конфиг " + entry.id + " отклонён: " + valid.errorMessage());
+                    "Config for " + entry.id + " rejected: " + valid.errorMessage());
         }
         String actualHash = Hashing.sha256Hex(data);
         if (!actualHash.equalsIgnoreCase(entry.configSha256)) {
             return Result.fail("CONFIG_HASH_MISMATCH",
-                    "Хеш конфига " + entry.id + " не совпал со снимком: ожидался "
-                            + entry.configSha256 + ", получен " + actualHash);
+                    "Config hash for " + entry.id + " does not match snapshot: expected "
+                            + entry.configSha256 + ", received " + actualHash);
         }
         return Result.ok(data);
     }
 
-    private Result<ModuleManifest> readManifest(String moduleId) {
+    private Result<ModuleManifest> fetchManifest(Snapshot.ModuleEntry entry) {
+        String moduleId = entry.id;
         Result<java.nio.file.Path> path = ModulePaths.descriptorFile(storageRoot.toPath(), moduleId);
         if (!path.isOk()) {
             return Result.fail(path.errorCode(), path.errorMessage());
         }
-        File file = path.value().toFile();
-        if (!file.isFile()) {
-            return Result.fail("MANIFEST_MISSING",
-                    "Манифест модуля " + moduleId + " отсутствует в private storage");
-        }
-        try {
-            return ManifestValidator.validate(Files.readAllBytes(file.toPath()));
-        } catch (IOException e) {
+        try (InputStream in = hostContext.getContentResolver().openInputStream(
+                Uri.parse(BridgeContract.manifestUri(moduleId)))) {
+            if (in == null) {
+                return Result.fail("MANIFEST_MISSING", "Bridge provided no manifest for " + moduleId);
+            }
+            byte[] bytes = readLimited(in, dev.moduled.core.Limits.MAX_DESCRIPTOR_BYTES);
+            Result<ModuleManifest> manifest = ManifestValidator.validate(bytes);
+            if (!manifest.isOk()) {
+                return manifest;
+            }
+            if (!moduleId.equals(manifest.value().id)) {
+                return Result.fail("MODULE_ID_MISMATCH", "Bridge manifest ID does not match " + moduleId);
+            }
+            if (manifest.value().versionCode != entry.versionCode) {
+                return Result.fail("MODULE_VERSION_MISMATCH", "Bridge manifest version does not match snapshot for " + moduleId);
+            }
+            Result<Void> saved = dev.moduled.core.AtomicFile.write(path.value(), bytes);
+            return saved.isOk() ? manifest : Result.fail(saved.errorCode(), saved.errorMessage());
+        } catch (IOException | RuntimeException e) {
             return Result.fail("MANIFEST_UNREADABLE",
-                    "Не удалось прочитать манифест " + moduleId + ": " + e.getMessage());
+                    "Could not read manifest for " + moduleId + ": " + e.getMessage());
         }
     }
 
@@ -244,10 +259,10 @@ public final class BridgeSnapshotSource implements SnapshotSource {
             java.nio.file.Path active = ModulePaths.activeSnapshot(storageRoot.toPath());
             dev.moduled.core.AtomicFile.write(active, json.getBytes(StandardCharsets.UTF_8));
             log.log(RuntimeEvent.SNAPSHOT_IMPORTED, null,
-                    "Снимок поколения " + snapshot.generation + " сохранён локально как запасной");
+                    "Snapshot generation " + snapshot.generation + " saved locally as a fallback");
         } catch (RuntimeException e) {
             log.log(RuntimeEvent.SNAPSHOT_REJECTED, null,
-                    "Не удалось сохранить запасной снимок: " + e.getMessage());
+                    "Could not save fallback snapshot: " + e.getMessage());
         }
     }
 

@@ -9,8 +9,8 @@ import java.util.Set;
  * Политика аварийной защиты (ТЗ §18.1 CR-01..CR-08).
  *
  * <ul>
- *   <li>CR-01: «более двух крашей» = три подтверждённых сбоя за скользящие 10 минут.</li>
- *   <li>CR-02: после третьего сбоя следующий запуск — safe mode, защёлка не снимается
+ *   <li>CR-01: два подтверждённых сбоя без успешного запуска между ними.</li>
+ *   <li>CR-02: после второго сбоя следующий запуск — safe mode, защёлка не снимается
  *       обычным рестартом.</li>
  *   <li>CR-03: safe mode блокирует все пользовательские и комплектные модули.</li>
  *   <li>CR-04: авария хоста не доказывает виновность конкретного модуля.</li>
@@ -22,15 +22,16 @@ import java.util.Set;
  * </ul>
  *
  * <p>Класс чистый (без Android): время подаётся вызывающим кодом через {@link Clock},
- * персистентность — через {@link StateStore}. Окно считается по монотонным часам,
- * чтобы перевод системных часов не ломал политику.</p>
+ * персистентность — через {@link StateStore}. Диагностическое окно считается по
+ * монотонным часам; границы успешного запуска/сброса сопоставляются с wall-временем
+ * Android exit history между процессами.</p>
  */
 public final class CrashPolicy {
-    /** Скользящее окно: 10 минут (CR-01). */
+    /** Скользящее окно диагностики: 10 минут; серия крашей от него не зависит. */
     public static final long WINDOW_MS = 10L * 60 * 1000;
 
-    /** Порог: третий подтверждённый сбой (CR-01). */
-    public static final int CRASH_THRESHOLD = 3;
+    /** Two crashed launches -> the third launch skips all modules. */
+    public static final int CRASH_THRESHOLD = 2;
 
     public enum EventType {
         CRASH,
@@ -45,7 +46,7 @@ public final class CrashPolicy {
         /** Монотонные миллисекунды (SystemClock.elapsedRealtime на Android). */
         long monotonicMs();
 
-        /** Стена (System.currentTimeMillis) — только для отображения. */
+        /** Wall time correlates Android exit history with healthy/reset boundaries across processes. */
         long wallMs();
     }
 
@@ -79,6 +80,8 @@ public final class CrashPolicy {
         public final List<Event> anrEvents = new ArrayList<>();
         public final Set<String> seenEventIds = new HashSet<>();
         public long lastResetWallMs;
+        public long lastHealthyWallMs;
+        public int consecutiveCrashes;
     }
 
     private final Clock clock;
@@ -96,6 +99,10 @@ public final class CrashPolicy {
         if (event == null || event.eventId == null) {
             return false;
         }
+        // Exit history can replay after a reset. Never resurrect pre-reset crashes.
+        if (state.lastResetWallMs > 0 && event.wallMs <= state.lastResetWallMs) {
+            return false;
+        }
         // CR-06: повторный учёт одного exit event запрещён.
         if (state.seenEventIds.contains(event.eventId)) {
             return false;
@@ -106,6 +113,9 @@ public final class CrashPolicy {
         if (event.type == EventType.CRASH) {
             state.crashEvents.add(event);
             counted = true;
+            if (event.wallMs > state.lastHealthyWallMs) {
+                state.consecutiveCrashes++;
+            }
         } else if (event.type == EventType.ANR) {
             // CR-05: ANR — отдельный счётчик, не добавляется в счётчик крашей.
             state.anrEvents.add(event);
@@ -113,7 +123,7 @@ public final class CrashPolicy {
         // FORCE_STOP / NORMAL_EXIT / LOW_MEMORY / UNKNOWN: не считаются (CR-05).
 
         pruneWindow();
-        if (state.crashEvents.size() >= CRASH_THRESHOLD) {
+        if (state.consecutiveCrashes >= CRASH_THRESHOLD) {
             state.safeModeLatched = true;
         }
         persist();
@@ -137,7 +147,20 @@ public final class CrashPolicy {
         state.anrEvents.clear();
         state.seenEventIds.clear();
         state.lastResetWallMs = clock.wallMs();
+        state.lastHealthyWallMs = state.lastResetWallMs;
+        state.consecutiveCrashes = 0;
         persist();
+    }
+
+    /** Called after 30 seconds with a foreground Activity. Does not clear a safe-mode latch. */
+    public synchronized void recordHealthyLaunch() {
+        state.lastHealthyWallMs = clock.wallMs();
+        state.consecutiveCrashes = 0;
+        persist();
+    }
+
+    public synchronized int consecutiveCrashCount() {
+        return state.consecutiveCrashes;
     }
 
     public synchronized int recentCrashCount() {
@@ -199,6 +222,8 @@ public final class CrashPolicy {
         sb.append("safeMode ").append(s.safeModeLatched ? '1' : '0').append('\n');
         sb.append("corrupted ").append(s.stateCorrupted ? '1' : '0').append('\n');
         sb.append("lastReset ").append(s.lastResetWallMs).append('\n');
+        sb.append("lastHealthy ").append(s.lastHealthyWallMs).append('\n');
+        sb.append("consecutive ").append(s.consecutiveCrashes).append('\n');
         for (Event e : s.crashEvents) {
             sb.append("crash ").append(e.eventId).append(' ').append(e.monotonicMs).append(' ')
                     .append(e.wallMs).append('\n');
@@ -219,6 +244,7 @@ public final class CrashPolicy {
             throw new IllegalArgumentException("Unknown state version");
         }
         State s = new State();
+        boolean hasConsecutiveCount = false;
         for (int i = 1; i < lines.length; i++) {
             String line = lines[i];
             if (line.isEmpty()) {
@@ -234,6 +260,14 @@ public final class CrashPolicy {
                     break;
                 case "lastReset":
                     s.lastResetWallMs = Long.parseLong(parts[1]);
+                    break;
+                case "lastHealthy":
+                    s.lastHealthyWallMs = Long.parseLong(parts[1]);
+                    break;
+                case "consecutive":
+                    s.consecutiveCrashes = Integer.parseInt(parts[1]);
+                    if (s.consecutiveCrashes < 0) throw new IllegalArgumentException("Negative crash streak");
+                    hasConsecutiveCount = true;
                     break;
                 case "crash":
                     s.crashEvents.add(new Event(parts[1], EventType.CRASH,
@@ -252,6 +286,9 @@ public final class CrashPolicy {
                     throw new IllegalArgumentException("Unknown line: " + line);
             }
         }
+        // Existing v1 state has no streak; migrate its recorded crashes conservatively.
+        if (!hasConsecutiveCount) s.consecutiveCrashes = s.crashEvents.size();
+        if (s.consecutiveCrashes >= CRASH_THRESHOLD) s.safeModeLatched = true;
         return s;
     }
 }

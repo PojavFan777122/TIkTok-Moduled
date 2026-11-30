@@ -48,17 +48,17 @@ public final class PatchOutcome {
     /** Полный отчёт для экрана и файла (§22, §26.5: без секретов). */
     public String toReportText() {
         StringBuilder sb = new StringBuilder();
-        sb.append("=== Результат патча ===\n");
+        sb.append("=== Patch result ===\n");
         if (output != null) {
-            sb.append("Файл: ").append(output.getAbsolutePath()).append('\n');
-            sb.append("Размер: ").append(sizeBytes).append(" байт\n");
+            sb.append("File: ").append(output.getAbsolutePath()).append('\n');
+        sb.append("Size: ").append(sizeBytes).append(" bytes\n");
             sb.append("SHA-256: ").append(sha256).append('\n');
         }
         sb.append("package ID: ").append(packageId).append('\n');
-        sb.append("Подпись: ").append(signatureFingerprint).append('\n');
-        sb.append("Повторный патч: ").append(repatch ? "да" : "нет").append('\n');
+        sb.append("Signature: ").append(signatureFingerprint).append('\n');
+        sb.append("Repatch: ").append(repatch ? "yes" : "no").append('\n');
         if (!excludedAbis.isEmpty()) {
-            sb.append("Исключённые ABI: ").append(excludedAbis).append('\n');
+        sb.append("Excluded ABIs: ").append(excludedAbis).append('\n');
         }
         for (String line : planText) {
             sb.append(line);
@@ -67,16 +67,16 @@ public final class PatchOutcome {
             sb.append(line).append('\n');
         }
         if (!checks.isEmpty()) {
-            sb.append("=== Проверка готового APK ===\n");
+            sb.append("=== Patched APK verification ===\n");
             for (String check : checks) {
                 sb.append("- ").append(check).append('\n');
             }
         }
         for (String warning : warnings) {
-            sb.append("ПРЕДУПРЕЖДЕНИЕ: ").append(warning).append('\n');
+            sb.append("WARNING: ").append(warning).append('\n');
         }
         for (String blocker : blockers) {
-            sb.append("БЛОКЕР: ").append(blocker).append('\n');
+            sb.append("BLOCKER: ").append(blocker).append('\n');
         }
         return sb.toString();
     }

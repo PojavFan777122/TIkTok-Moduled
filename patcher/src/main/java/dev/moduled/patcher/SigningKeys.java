@@ -90,11 +90,11 @@ public final class SigningKeys {
             // §15.4: production-подпись подключается отдельно (ADR-0002);
             // автоматическое создание такого ключа запрещено.
             return Result.fail("SIGNING_PRODUCTION_FORBIDDEN",
-                    "Production-ключ не создаётся автоматически: он поставляется "
-                            + "отдельным решением (ADR-0002) и не хранится в репозитории");
+                    "Production keys are not created automatically: they are supplied "
+                            + "separately (ADR-0002) and are not stored in the repository");
         }
         if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) {
-            return Result.fail("SIGNING_NO_DIR", "Каталог ключа недоступен: " + directory);
+            return Result.fail("SIGNING_NO_DIR", "Key directory unavailable: " + directory);
         }
         File keystoreFile = new File(directory, KEYSTORE_FILE_NAME);
         File passwordFile = new File(directory, PASSWORD_FILE_NAME);
@@ -104,7 +104,7 @@ public final class SigningKeys {
             }
             return create(keystoreFile, passwordFile, alias);
         } catch (Exception e) {
-            return Result.fail("SIGNING_FAILED", "Операция с ключом подписи не удалась: "
+            return Result.fail("SIGNING_FAILED", "Signing key operation failed: "
                     + e.getClass().getSimpleName() + " " + safeMessage(e));
         }
     }
@@ -113,8 +113,8 @@ public final class SigningKeys {
             throws Exception {
         if (!passwordFile.isFile()) {
             return Result.fail("SIGNING_PASSWORD_MISSING",
-                    "Хранилище ключа есть, но пароль утерян: обновления этим ключом невозможны. "
-                            + "Создайте новый ключ (установка потребует удаления приложения).");
+                    "The keystore exists, but its password is missing: updates with this key are impossible. "
+                            + "Create a new key (installation will require uninstalling the app).");
         }
         char[] password = readPassword(passwordFile);
         try {
@@ -131,10 +131,10 @@ public final class SigningKeys {
      */
     public static Result<List<String>> aliases(File keystoreFile, char[] storePassword) {
         if (keystoreFile == null || !keystoreFile.isFile()) {
-            return Result.fail("SIGNING_STORE_MISSING", "Файл хранилища ключа недоступен");
+            return Result.fail("SIGNING_STORE_MISSING", "Keystore file unavailable");
         }
         if (storePassword == null) {
-            return Result.fail("SIGNING_PASSWORD_MISSING", "Не задан пароль хранилища ключей");
+            return Result.fail("SIGNING_PASSWORD_MISSING", "No keystore password provided");
         }
         try {
             KeyStore keyStore = loadKeyStore(keystoreFile, storePassword);
@@ -149,11 +149,11 @@ public final class SigningKeys {
             Collections.sort(aliases, String.CASE_INSENSITIVE_ORDER);
             if (aliases.isEmpty()) {
                 return Result.fail("SIGNING_NO_KEYS",
-                        "В хранилище нет алиасов с закрытым ключом и сертификатом");
+                        "Keystore has no aliases with a private key and certificate");
             }
             return Result.ok(Collections.unmodifiableList(aliases));
         } catch (Exception e) {
-            return Result.fail("SIGNING_STORE_INVALID", "Не удалось открыть хранилище ключей: "
+            return Result.fail("SIGNING_STORE_INVALID", "Could not open keystore: "
                     + e.getClass().getSimpleName() + " " + safeMessage(e));
         }
     }
@@ -162,19 +162,19 @@ public final class SigningKeys {
     public static Result<Loaded> loadExternal(File keystoreFile, char[] storePassword,
                                               String alias, char[] keyPassword) {
         if (keystoreFile == null || !keystoreFile.isFile()) {
-            return Result.fail("SIGNING_STORE_MISSING", "Файл хранилища ключа недоступен");
+            return Result.fail("SIGNING_STORE_MISSING", "Keystore file unavailable");
         }
         if (storePassword == null || keyPassword == null) {
-            return Result.fail("SIGNING_PASSWORD_MISSING", "Не задан пароль хранилища или ключа");
+            return Result.fail("SIGNING_PASSWORD_MISSING", "No keystore or key password provided");
         }
         if (alias == null || alias.trim().isEmpty()) {
-            return Result.fail("SIGNING_ALIAS_MISSING", "Не выбран алиас ключа подписи");
+            return Result.fail("SIGNING_ALIAS_MISSING", "No signing key alias selected");
         }
         try {
             KeyStore keyStore = loadKeyStore(keystoreFile, storePassword);
             return loadedKey(keyStore, alias, keyPassword);
         } catch (Exception e) {
-            return Result.fail("SIGNING_STORE_INVALID", "Не удалось открыть хранилище ключей: "
+            return Result.fail("SIGNING_STORE_INVALID", "Could not open keystore: "
                     + e.getClass().getSimpleName() + " " + safeMessage(e));
         }
     }
@@ -201,12 +201,12 @@ public final class SigningKeys {
                                             char[] keyPassword) throws Exception {
         if (!keyStore.containsAlias(alias) || !keyStore.isKeyEntry(alias)) {
             return Result.fail("SIGNING_ALIAS_MISSING",
-                    "В хранилище нет алиаса закрытого ключа " + alias);
+                    "Keystore has no private key alias " + alias);
         }
         java.security.Key key = keyStore.getKey(alias, keyPassword);
         Certificate certificate = keyStore.getCertificate(alias);
         if (!(key instanceof PrivateKey) || !(certificate instanceof X509Certificate)) {
-            return Result.fail("SIGNING_INCOMPLETE", "Закрытый ключ или X.509 сертификат отсутствует");
+            return Result.fail("SIGNING_INCOMPLETE", "Private key or X.509 certificate missing");
         }
         List<X509Certificate> chain = new ArrayList<>();
         Certificate[] certificateChain = keyStore.getCertificateChain(alias);
@@ -214,7 +214,7 @@ public final class SigningKeys {
             for (Certificate item : certificateChain) {
                 if (!(item instanceof X509Certificate)) {
                     return Result.fail("SIGNING_INCOMPLETE",
-                            "Цепочка сертификатов не является X.509");
+                            "Certificate chain is not X.509");
                 }
                 chain.add((X509Certificate) item);
             }
@@ -259,7 +259,7 @@ public final class SigningKeys {
         if (!tempKeystore.renameTo(keystoreFile)) {
             //noinspection ResultOfMethodCallIgnored
             tempKeystore.delete();
-            return Result.fail("SIGNING_STORE_FAILED", "Не удалось сохранить хранилище ключа");
+            return Result.fail("SIGNING_STORE_FAILED", "Could not save keystore");
         }
         // Пароль пишется атомарно и с ограничением прав (§20.4, §23.2).
         File tempPassword = new File(passwordFile.getParentFile(), passwordFile.getName() + ".tmp");
@@ -269,7 +269,7 @@ public final class SigningKeys {
             tempPassword.delete();
             //noinspection ResultOfMethodCallIgnored
             keystoreFile.delete();
-            return Result.fail("SIGNING_STORE_FAILED", "Не удалось сохранить пароль ключа");
+            return Result.fail("SIGNING_STORE_FAILED", "Could not save key password");
         }
         restrict(keystoreFile);
         restrict(passwordFile);
@@ -324,7 +324,7 @@ public final class SigningKeys {
                     ? Result.ok(loaded.value().fingerprint)
                     : Result.fail(loaded.errorCode(), loaded.errorMessage());
         } catch (Exception e) {
-            return Result.fail("SIGNING_FAILED", "Не удалось прочитать отпечаток: "
+            return Result.fail("SIGNING_FAILED", "Could not read fingerprint: "
                     + safeMessage(e));
         }
     }
@@ -338,7 +338,7 @@ public final class SigningKeys {
         if (message == null) {
             return "";
         }
-        String sanitized = message.replaceAll("(?i)(password|passphrase|secret)\\s*=\\S+", "$1=<скрыто>");
+        String sanitized = message.replaceAll("(?i)(password|passphrase|secret)\\s*=\\S+", "$1=<redacted>");
         return sanitized.length() > 300 ? sanitized.substring(0, 300) + "…" : sanitized;
     }
 }

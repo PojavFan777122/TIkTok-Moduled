@@ -25,6 +25,8 @@ public final class ManifestEditor {
 
     /** Экран восстановления safe mode (§8 RUN-08, RUN-09). */
     public static final String SAFE_MODE_ACTIVITY = "dev.moduled.runtime.SafeModeRecoveryActivity";
+    public static final String RESTART_ACTIVITY = "dev.moduled.runtime.RestartActivity";
+    public static final String RESTART_TRAMPOLINE = "dev.moduled.runtime.RestartTrampolineActivity";
 
     private ManifestEditor() {
     }
@@ -45,7 +47,7 @@ public final class ManifestEditor {
 
         public String toText() {
             return target + " → " + field + ": "
-                    + (before == null ? "(отсутствовало)" : before)
+                    + (before == null ? "(absent)" : before)
                     + " ⟶ " + after;
         }
     }
@@ -70,13 +72,13 @@ public final class ManifestEditor {
         Result<XmlDocument> document = BinaryXmlReader.parse(manifestBytes);
         if (!document.isOk()) {
             return Result.fail(document.errorCode(),
-                    "Manifest не читается: " + document.errorMessage());
+                    "Could not read manifest: " + document.errorMessage());
         }
         XmlElement manifest = document.value().root;
         XmlElement application = manifest.firstChild("application");
         if (application == null) {
             return Result.fail("MANIFEST_NO_APPLICATION",
-                    "В manifest нет элемента <application>: точка запуска не определена");
+                    "Manifest has no <application>: entry point undefined");
         }
         Result<BinaryXmlWriter> writerResult = BinaryXmlWriter.read(manifestBytes);
         if (!writerResult.isOk()) {
@@ -87,17 +89,15 @@ public final class ManifestEditor {
         Map<String, String> before = snapshotOf(document.value());
 
         String currentApplication = application.stringAttribute("name");
-        if (runtimeApplication.equals(currentApplication)) {
-            // PAT-11: manifest уже содержит класс runtime — правка не повторяется.
-            return Result.ok(new EditResult(manifestBytes.clone(), changes));
-        }
-        Result<String> set = writer.setStringAttribute(
+        if (!runtimeApplication.equals(currentApplication)) {
+            Result<String> set = writer.setStringAttribute(
                 new String[] {"manifest", "application"}, "name", runtimeApplication,
                 BinaryXmlWriter.RES_ANDROID_NAME);
-        if (!set.isOk()) {
-            return Result.fail(set.errorCode(), set.errorMessage());
+            if (!set.isOk()) {
+                return Result.fail(set.errorCode(), set.errorMessage());
+            }
+            changes.add(new Change("<application>", "android:name", set.value(), runtimeApplication));
         }
-        changes.add(new Change("<application>", "android:name", set.value(), runtimeApplication));
 
         boolean hasSafeModeActivity = false;
         for (XmlElement activity : application.childrenNamed("activity")) {
@@ -118,10 +118,64 @@ public final class ManifestEditor {
                     });
             if (!added.isOk()) {
                 return Result.fail(added.errorCode(),
-                        "Не удалось добавить экран восстановления: " + added.errorMessage());
+                        "Could not add recovery screen: " + added.errorMessage());
             }
             changes.add(new Change("<application>", "activity " + safeModeActivity,
                     null, safeModeActivity + " (exported=false)"));
+        }
+
+        boolean hasRestartActivity = false;
+        for (XmlElement activity : application.childrenNamed("activity")) {
+            hasRestartActivity |= RESTART_ACTIVITY.equals(activity.stringAttribute("name"));
+        }
+        if (!hasRestartActivity) {
+            Result<Void> added = writer.addElement(new String[] {"manifest", "application"},
+                    "activity", new String[][] {
+                            {"name", RESTART_ACTIVITY}, {"exported", "true"},
+                            {"excludeFromRecents", "true"}, {"taskAffinity", ""}
+                    });
+            if (!added.isOk()) {
+                return Result.fail(added.errorCode(), added.errorMessage());
+            }
+            changes.add(new Change("<application>", "activity " + RESTART_ACTIVITY, null, RESTART_ACTIVITY));
+        }
+
+        boolean hasTrampoline = false;
+        for (XmlElement activity : application.childrenNamed("activity")) {
+            hasTrampoline |= RESTART_TRAMPOLINE.equals(activity.stringAttribute("name"));
+        }
+        if (!hasTrampoline) {
+            Result<Void> added = writer.addElement(new String[] {"manifest", "application"},
+                    "activity", new String[][] {
+                            {"name", RESTART_TRAMPOLINE}, {"exported", "false"},
+                            {"process", ":tmoduled_restart"}, {"excludeFromRecents", "true"},
+                            {"taskAffinity", manifest.stringAttribute("package") + ".tmoduled.restart"}
+                    });
+            if (!added.isOk()) {
+                return Result.fail(added.errorCode(), added.errorMessage());
+            }
+            changes.add(new Change("<application>", "activity " + RESTART_TRAMPOLINE, null, RESTART_TRAMPOLINE));
+        }
+
+        boolean managerVisible = false;
+        for (XmlElement queries : manifest.childrenNamed("queries")) {
+            for (XmlElement pkg : queries.childrenNamed("package")) {
+                managerVisible |= "dev.moduled.manager".equals(pkg.stringAttribute("name"));
+            }
+        }
+        if (!managerVisible) {
+            if (manifest.firstChild("queries") == null) {
+                Result<Void> added = writer.addElement(new String[] {"manifest"}, "queries", new String[0][]);
+                if (!added.isOk()) {
+                    return Result.fail(added.errorCode(), added.errorMessage());
+                }
+            }
+            Result<Void> added = writer.addElement(new String[] {"manifest", "queries"},
+                    "package", new String[][] {{"name", "dev.moduled.manager"}});
+            if (!added.isOk()) {
+                return Result.fail(added.errorCode(), added.errorMessage());
+            }
+            changes.add(new Change("<queries>", "package", null, "dev.moduled.manager"));
         }
 
         byte[] edited = writer.write();
@@ -129,7 +183,7 @@ public final class ManifestEditor {
         Result<XmlDocument> verify = BinaryXmlReader.parse(edited);
         if (!verify.isOk()) {
             return Result.fail("MANIFEST_EDIT_BROKEN",
-                    "После правки manifest не читается: " + verify.errorCode());
+                    "Could not read manifest after editing: " + verify.errorCode());
         }
         Map<String, String> after = snapshotOf(verify.value());
         // Проверка неизменности критичного: launcher и authorities (PAT-10).
@@ -151,8 +205,8 @@ public final class ManifestEditor {
             }
             if (!expected) {
                 return Result.fail("MANIFEST_UNEXPECTED_CHANGE",
-                        "Правка manifest изменила незапланированное поле: " + key
-                                + ". Launcher, authorities и providers обязаны сохраниться.");
+                        "Manifest edit changed an unplanned field: " + key
+                                + ". Launcher, authorities and providers must be preserved.");
             }
         }
         return Result.ok(new EditResult(edited, changes));
@@ -188,9 +242,9 @@ public final class ManifestEditor {
     /** Текст diff для экрана патчера (§15.2: патч manifest отдельно от прав модуля). */
     public static String diffText(List<Change> changes) {
         if (changes.isEmpty()) {
-            return "Изменений manifest нет: вход уже содержал классы платформы (PAT-11).";
+            return "No manifest changes: input already contained platform classes (PAT-11).";
         }
-        StringBuilder sb = new StringBuilder("Изменения AndroidManifest.xml:\n");
+        StringBuilder sb = new StringBuilder("AndroidManifest.xml changes:\n");
         for (Change change : changes) {
             sb.append("  • ").append(change.toText()).append('\n');
         }

@@ -38,7 +38,7 @@ public final class DemoHostActivity extends AppCompatActivity {
 
         column.addView(section(getString(R.string.demo_runtime_status), runtimeStatus()));
         column.addView(section(getString(R.string.demo_bridge_title), getString(R.string.demo_bridge_note)));
-        column.addView(section("Делегирование Application (PAT-10)",
+        column.addView(section("Application delegation (PAT-10)",
                 "attachBaseContext: " + DemoHostApplication.attached
                         + "\nonCreate: " + DemoHostApplication.created));
 
@@ -61,14 +61,14 @@ public final class DemoHostActivity extends AppCompatActivity {
             Class<?> bootstrap = Class.forName("dev.moduled.runtime.RuntimeBootstrap");
             Object instance = bootstrap.getMethod("get").invoke(null);
             if (instance == null) {
-                return "Runtime встроен, но bootstrap ещё не выполнялся в этом процессе.";
+                return "Runtime is bundled, but bootstrap has not run in this process yet.";
             }
             Object diagnostics = bootstrap.getMethod("diagnostics").invoke(instance);
-            return "Runtime встроен и инициализирован:\n" + diagnostics;
+            return "Runtime is bundled and initialized:\n" + diagnostics;
         } catch (ClassNotFoundException e) {
             return getString(R.string.demo_runtime_absent);
         } catch (Throwable t) {
-            return "Runtime встроен; состояние не читается: " + t;
+            return "Runtime is bundled; could not read status: " + t;
         }
     }
 

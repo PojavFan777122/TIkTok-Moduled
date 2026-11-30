@@ -68,31 +68,31 @@ public final class RuntimeDiagnostics {
         sb.append("process=").append(processName).append(" session=").append(sessionId).append('\n');
         sb.append("safeMode=").append(safeMode);
         if (safeModeStateCorrupted) {
-            sb.append(" (состояние защиты повреждено — консервативный режим)");
+            sb.append(" (safety state is damaged; conservative mode)");
         }
         sb.append(" crashes=").append(recentCrashCount)
                 .append(" anr=").append(recentAnrCount).append('\n');
         sb.append("snapshot generation=").append(snapshotGeneration)
                 .append(" age=").append(snapshotAgeMs).append(" ms")
-                .append(snapshotStale ? " [УСТАРЕЛ]" : "")
+                .append(snapshotStale ? " [STALE]" : "")
                 .append(" origin=").append(snapshotOrigin).append('\n');
         sb.append("hookBackend=").append(hookBackend)
-                .append(hookBackendAvailable ? " (доступен)" : " (недоступен: " + hookBackendReason + ')')
+                .append(hookBackendAvailable ? " (available)" : " (unavailable: " + hookBackendReason + ')')
                 .append('\n');
         sb.append("adapter=").append(adapterName)
-                .append(adapterSupported ? " (поддерживается)" : " (поддержка не подтверждена)")
+                .append(adapterSupported ? " (supported)" : " (support unconfirmed)")
                 .append('\n');
         sb.append("bootstrap=").append(bootstrapElapsedMs).append(" ms\n");
         sb.append("crashCoverage=").append(crashCoverage).append('\n');
         sb.append("--- modules ---\n");
         if (moduleStates.isEmpty()) {
-            sb.append("(нет активных модулей)\n");
+            sb.append("(no active modules)\n");
         }
         for (ModuleRuntimeState state : moduleStates) {
             sb.append(state.moduleId).append(": ").append(state.state)
                     .append(" hooks=").append(state.hooksInstalled);
             if (state.needsRestart) {
-                sb.append(" [требуется перезапуск]");
+                sb.append(" [restart required]");
             }
             if (state.message != null) {
                 sb.append(" — ").append(state.message);

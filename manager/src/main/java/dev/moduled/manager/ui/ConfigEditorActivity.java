@@ -13,6 +13,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import dev.moduled.core.Limits;
 import dev.moduled.core.Result;
 import dev.moduled.manager.AppExecutors;
@@ -136,6 +137,13 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
         exportParams.leftMargin = dp(8);
         importExport.addView(export, exportParams);
         column.addView(importExport, Widgets.matchWidth(this, 8));
+        column.addView(Widgets.outlinedButton(this, getString(R.string.editor_reset_config),
+                v -> new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.editor_reset_title)
+                        .setMessage(R.string.editor_reset_note)
+                        .setNegativeButton(R.string.action_cancel, null)
+                        .setPositiveButton(R.string.editor_reset, (dialog, which) -> resetConfig())
+                        .show()), Widgets.matchWidth(this, 8));
         revealContent(column);
 
         // CFG-08: системное «Назад» не теряет изменения одним нажатием.
@@ -197,7 +205,7 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
         byte[] data = text.getBytes(StandardCharsets.UTF_8);
         if (data.length > Limits.MAX_CONFIG_BYTES) {
             Dialogs.showError(this, getString(R.string.state_error),
-                    "Конфиг больше лимита " + Limits.MAX_CONFIG_BYTES + " байт");
+                    "Config exceeds the limit of " + Limits.MAX_CONFIG_BYTES + " bytes");
             return;
         }
         AppExecutors.get().background(() -> {
@@ -220,6 +228,23 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
             AppExecutors.get().main(() -> {
                 draftModel.markSaved(text);
                 snack(getString(R.string.editor_saved));
+            });
+        });
+    }
+
+    private void resetConfig() {
+        AppExecutors.get().background(() -> {
+            Result<byte[]> result = new ModuleStore(app().modulesRoot()).resetConfig(moduleId);
+            AppExecutors.get().main(() -> {
+                if (result.isOk()) {
+                    String restored = new String(result.value(), StandardCharsets.UTF_8);
+                    editor.setText(restored);
+                    draftModel.markSaved(restored);
+                    snack(getString(R.string.editor_config_reset));
+                } else {
+                    Dialogs.showError(this, getString(R.string.state_error),
+                            result.errorCode() + ": " + result.errorMessage());
+                }
             });
         });
     }
@@ -254,7 +279,7 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
                 } catch (IOException e) {
                     AppExecutors.get().main(() -> Dialogs.showError(this,
                             getString(R.string.state_error),
-                            "Импорт не удался: " + e.getMessage()));
+                            "Import failed: " + e.getMessage()));
                 }
             });
         } else if (requestCode == REQUEST_EXPORT) {
@@ -263,13 +288,13 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
                 try (OutputStream out = getContentResolver()
                         .openOutputStream(data.getData())) {
                     if (out == null) {
-                        throw new IOException("не удалось открыть файл для записи");
+                        throw new IOException("Could not open the file for writing");
                     }
                     out.write(text.getBytes(StandardCharsets.UTF_8));
                 } catch (IOException e) {
                     AppExecutors.get().main(() -> Dialogs.showError(this,
                             getString(R.string.state_error),
-                            "Экспорт не удался: " + e.getMessage()));
+                            "Export failed: " + e.getMessage()));
                 }
             });
         }
@@ -278,7 +303,7 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
     private byte[] readUri(android.net.Uri uri, long limit) throws IOException {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) {
-                throw new IOException("content resolver вернул null");
+                throw new IOException("Content resolver returned null");
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
@@ -287,7 +312,7 @@ public final class ConfigEditorActivity extends BaseScreenActivity {
             while ((read = in.read(buffer)) != -1) {
                 total += read;
                 if (total > limit) {
-                    throw new IOException("файл больше лимита " + limit + " байт");
+                    throw new IOException("File exceeds the limit of " + limit + " bytes");
                 }
                 out.write(buffer, 0, read);
             }

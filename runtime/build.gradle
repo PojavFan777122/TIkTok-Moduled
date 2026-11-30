@@ -27,6 +27,9 @@ android {
         warningsAsErrors false
         textReport true
     }
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
 }
 
 dependencies {
@@ -40,4 +43,6 @@ dependencies {
     implementation 'top.canyie.pine:core:0.3.0'
 
     testImplementation "junit:junit:$rootProject.ext.junitVersion"
+    testImplementation "org.robolectric:robolectric:$rootProject.ext.robolectricVersion"
+    testImplementation project(':clipboard-module')
 }

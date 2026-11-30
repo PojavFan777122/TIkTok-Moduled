@@ -31,7 +31,7 @@ public final class Dialogs {
     public static void confirmWithConsequences(Context context, String title, String message,
                                                String consequences, String confirmLabel,
                                                Runnable onConfirm) {
-        String body = message + "\n\nПоследствия: " + consequences;
+        String body = message + "\n\nConsequences: " + consequences;
         new MaterialAlertDialogBuilder(context)
                 .setTitle(title)
                 .setMessage(body)
@@ -47,12 +47,12 @@ public final class Dialogs {
     /** CR-07: сброс safe mode — явное действие с указанием последствий. */
     public static void confirmSafeModeReset(Context context, Runnable onConfirm) {
         confirmWithConsequences(context,
-                "Выйти из safe mode",
-                "Модули снова будут загружаться при следующем запуске приложения.",
-                "если сбой вызван модулем, приложение может упасть снова и safe mode включится "
-                        + "заново после трёх подтверждённых сбоев. Рекомендуется сначала отключить "
-                        + "подозрительные модули.",
-                "Выйти из safe mode",
+                "Exit safe mode",
+                "Modules will load again the next time the app starts.",
+                "if a module caused the crash, the app may crash again and safe mode will return "
+                        + "after three confirmed crashes. Disable "
+                        + "suspect modules first.",
+                "Exit safe mode",
                 onConfirm);
     }
 
@@ -60,11 +60,11 @@ public final class Dialogs {
     public static void confirmReplaceModule(Context context, String moduleId, String details,
                                            Runnable onConfirm) {
         confirmWithConsequences(context,
-                "Заменить модуль " + moduleId,
+                "Replace module " + moduleId,
                 details,
-                "ID модуля сам по себе не доказывает того же автора. Существующий код будет заменён, "
-                        + "конфиг сохранится, изменения применятся после перезапуска.",
-                "Заменить",
+                "A module ID alone does not confirm the same author. Existing code will be replaced, "
+                        + "the config will be kept, and changes will apply after a restart.",
+                "Replace",
                 onConfirm);
     }
 
@@ -72,8 +72,8 @@ public final class Dialogs {
     public static void unsavedChanges(Context context, Runnable onSave, Runnable onDiscard,
                                       Runnable onStay) {
         new MaterialAlertDialogBuilder(context)
-                .setTitle("Несохранённые изменения")
-                .setMessage("Конфиг изменён. Сохранить изменения перед выходом?")
+                .setTitle("Unsaved changes")
+                .setMessage("The config has changed. Save changes before leaving?")
                 .setPositiveButton(R.string.moduled_action_save, (dialog, which) -> {
                     if (onSave != null) {
                         onSave.run();
@@ -97,7 +97,7 @@ public final class Dialogs {
     public static void showError(Context context, String title, String message) {
         if (isTechnicalDetails(message)) {
             showErrorWithDetails(context, title,
-                    "Операция не выполнена. Технические подробности доступны ниже.", message);
+                    "Operation failed. Technical details are available below.", message);
             return;
         }
         showErrorWithDetails(context, title, message, null);
@@ -107,7 +107,7 @@ public final class Dialogs {
     public static void showErrorWithDetails(Context context, String title, String message,
                                             String details) {
         String summary = message == null || message.trim().isEmpty()
-                ? "Произошла ошибка." : message.trim();
+                ? "An error occurred." : message.trim();
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context)
                 .setTitle(title)
                 .setView(createErrorContent(context, summary, details))
@@ -153,17 +153,17 @@ public final class Dialogs {
         MaterialButton disclosure = new MaterialButton(context, null,
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
         disclosure.setMinHeight(dp(context, 48));
-        disclosure.setText("Показать технические подробности");
-        disclosure.setContentDescription("Показать технические подробности. Свернуто.");
+        disclosure.setText("Show technical details");
+        disclosure.setContentDescription("Show technical details. Collapsed.");
         disclosure.setOnClickListener(view -> {
             boolean expanded = detailsScroll.getVisibility() != View.VISIBLE;
             detailsScroll.setVisibility(expanded ? View.VISIBLE : View.GONE);
             disclosure.setText(expanded
-                    ? "Скрыть технические подробности"
-                    : "Показать технические подробности");
+                    ? "Hide technical details"
+                    : "Show technical details");
             disclosure.setContentDescription(expanded
-                    ? "Скрыть технические подробности. Развернуто."
-                    : "Показать технические подробности. Свернуто.");
+                    ? "Hide technical details. Expanded."
+                    : "Show technical details. Collapsed.");
         });
         LinearLayout.LayoutParams disclosureParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -207,7 +207,7 @@ public final class Dialogs {
             return details;
         }
         return details.substring(0, MAX_DISPLAYED_DETAILS_CHARS)
-                + "\n… Технические подробности сокращены.";
+                + "\n… Technical details truncated.";
     }
 
     private static int dp(Context context, int value) {
@@ -218,11 +218,11 @@ public final class Dialogs {
     public static void showTrustedDexWarning(Context context, String moduleName,
                                              Runnable onAccept) {
         confirmWithConsequences(context,
-                "Включить " + moduleName + "?",
+                "Enable " + moduleName + "?",
                 context.getString(R.string.moduled_warning_trusted_dex),
-                "модуль получит те же возможности, что и TikTok. Отключение действует только "
-                        + "после перезапуска приложения.",
-                "Понятно, включить",
+                "the module will have the same capabilities as TikTok. Disabling takes effect only "
+                        + "after restarting the app.",
+                "I understand, enable",
                 onAccept);
     }
 }

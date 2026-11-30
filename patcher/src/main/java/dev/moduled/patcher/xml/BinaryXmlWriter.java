@@ -37,9 +37,10 @@ public final class BinaryXmlWriter {
     /** Ресурс ID {@code android:name}. */
     public static final int RES_ANDROID_NAME = 0x01010003;
     public static final int RES_ANDROID_EXPORTED = 0x01010010;
-    public static final int RES_ANDROID_EXCLUDE_FROM_RECENTS = 0x01010014;
-    public static final int RES_ANDROID_TASK_AFFINITY = 0x01010026;
+    public static final int RES_ANDROID_EXCLUDE_FROM_RECENTS = 0x01010017;
+    public static final int RES_ANDROID_TASK_AFFINITY = 0x01010012;
     public static final int RES_ANDROID_THEME = 0x01010000;
+    public static final int RES_ANDROID_PROCESS = 0x01010011;
 
     private final List<String> strings = new ArrayList<>();
     private final List<Chunk> chunks = new ArrayList<>();
@@ -66,16 +67,16 @@ public final class BinaryXmlWriter {
     /** Читает документ для редактирования. */
     public static Result<BinaryXmlWriter> read(byte[] data) {
         if (data == null || data.length < 8) {
-            return Result.fail("AXML_TOO_SMALL", "Бинарный XML меньше минимального заголовка");
+            return Result.fail("AXML_TOO_SMALL", "Binary XML is smaller than the minimum header");
         }
         ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         int fileType = buffer.getShort(0) & 0xFFFF;
         int fileSize = buffer.getInt(4);
         if (fileType != CHUNK_XML) {
-            return Result.fail("AXML_BAD_TYPE", "Файл не является бинарным XML Android");
+            return Result.fail("AXML_BAD_TYPE", "Not an Android binary XML file");
         }
         if (fileSize > data.length) {
-            return Result.fail("AXML_TRUNCATED", "Объявленный размер больше фактического");
+            return Result.fail("AXML_TRUNCATED", "Declared size exceeds actual size");
         }
         BinaryXmlWriter writer = new BinaryXmlWriter();
         writer.originalBytes = data.clone();
@@ -88,13 +89,13 @@ public final class BinaryXmlWriter {
             long chunkSize = buffer.getInt(position + 4) & 0xFFFFFFFFL;
             if (chunkSize < headerSize || position + chunkSize > fileSize) {
                 return Result.fail("AXML_BAD_CHUNK",
-                        "Chunk 0x" + Integer.toHexString(type) + " выходит за границы файла");
+                        "Chunk 0x" + Integer.toHexString(type) + " extends beyond the file");
             }
             byte[] raw = new byte[(int) chunkSize];
             System.arraycopy(data, position, raw, 0, (int) chunkSize);
             if (type == CHUNK_STRING_POOL) {
                 if (poolSeen) {
-                    return Result.fail("AXML_TWO_POOLS", "Два string pool в одном документе");
+                    return Result.fail("AXML_TWO_POOLS", "Two string pools in one document");
                 }
                 poolSeen = true;
                 Result<Void> parsed = writer.parseStringPool(raw);
@@ -115,7 +116,7 @@ public final class BinaryXmlWriter {
             position += (int) chunkSize;
         }
         if (!poolSeen) {
-            return Result.fail("AXML_NO_STRING_POOL", "В документе нет string pool");
+            return Result.fail("AXML_NO_STRING_POOL", "Document has no string pool");
         }
         return Result.ok(writer);
     }
@@ -123,7 +124,7 @@ public final class BinaryXmlWriter {
     private Result<Void> parseStringPool(byte[] raw) {
         ByteBuffer buffer = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
         if (raw.length < 28) {
-            return Result.fail("AXML_BAD_STRING_POOL", "String pool меньше 28 байт");
+            return Result.fail("AXML_BAD_STRING_POOL", "String pool is smaller than 28 bytes");
         }
         int stringCount = buffer.getInt(8);
         int styleCount = buffer.getInt(12);
@@ -132,20 +133,20 @@ public final class BinaryXmlWriter {
         utf8 = (stringPoolFlags & FLAG_UTF8) != 0;
         if (styleCount != 0) {
             return Result.fail("AXML_STYLES_UNSUPPORTED",
-                    "String pool со стилями не поддерживается: найден styleCount=" + styleCount);
+                    "Styled string pools are unsupported: found styleCount=" + styleCount);
         }
         if (stringCount < 0 || stringsStart < 28 || stringsStart > raw.length) {
-            return Result.fail("AXML_BAD_STRING_POOL", "Некорректные параметры string pool");
+            return Result.fail("AXML_BAD_STRING_POOL", "Invalid string pool parameters");
         }
         for (int i = 0; i < stringCount; i++) {
             int offsetPosition = 28 + i * 4;
             if (offsetPosition + 4 > raw.length) {
-                return Result.fail("AXML_TRUNCATED", "Обрезаны смещения string pool");
+                return Result.fail("AXML_TRUNCATED", "Truncated string pool offsets");
             }
             int offset = buffer.getInt(offsetPosition);
             int absolute = stringsStart + offset;
             if (absolute < stringsStart || absolute > raw.length) {
-                return Result.fail("AXML_BAD_STRING_POOL", "Смещение строки " + i + " вне пула");
+                return Result.fail("AXML_BAD_STRING_POOL", "String " + i + " offset outside pool");
             }
             Result<String> value = utf8
                     ? readUtf8(buffer, absolute, raw.length)
@@ -170,20 +171,20 @@ public final class BinaryXmlWriter {
     private static Result<String> readUtf8(ByteBuffer buffer, int position, int limit) {
         int cursor = position;
         if (cursor >= limit) {
-            return Result.fail("AXML_TRUNCATED", "Обрезана UTF-8 строка");
+            return Result.fail("AXML_TRUNCATED", "Truncated UTF-8 string");
         }
         // Первое поле — число символов, второе — число байтов.
         cursor = skipLength(buffer, cursor, limit);
         if (cursor < 0) {
-            return Result.fail("AXML_TRUNCATED", "Обрезана длина UTF-8 строки");
+            return Result.fail("AXML_TRUNCATED", "Truncated UTF-8 string length");
         }
         int byteLength = readLength(buffer, cursor, limit);
         if (byteLength < 0) {
-            return Result.fail("AXML_TRUNCATED", "Обрезана байтовая длина UTF-8 строки");
+            return Result.fail("AXML_TRUNCATED", "Truncated UTF-8 string byte length");
         }
         int valueStart = cursor + ((buffer.get(cursor) & 0x80) != 0 ? 2 : 1);
         if (valueStart + byteLength > limit) {
-            return Result.fail("AXML_TRUNCATED", "UTF-8 строка выходит за границы пула");
+            return Result.fail("AXML_TRUNCATED", "UTF-8 string extends beyond pool");
         }
         byte[] bytes = new byte[byteLength];
         for (int i = 0; i < byteLength; i++) {
@@ -194,7 +195,7 @@ public final class BinaryXmlWriter {
 
     private static Result<String> readUtf16(ByteBuffer buffer, int position, int limit) {
         if (position + 2 > limit) {
-            return Result.fail("AXML_TRUNCATED", "Обрезана длина UTF-16 строки");
+            return Result.fail("AXML_TRUNCATED", "Truncated UTF-16 string length");
         }
         int first = buffer.getShort(position) & 0xFFFF;
         int charCount;
@@ -204,14 +205,14 @@ public final class BinaryXmlWriter {
             valueStart = position + 2;
         } else {
             if (position + 4 > limit) {
-                return Result.fail("AXML_TRUNCATED", "Обрезана длинная длина UTF-16 строки");
+                return Result.fail("AXML_TRUNCATED", "Truncated extended UTF-16 string length");
             }
             charCount = ((first & 0x7FFF) << 16)
                     | (buffer.getShort(position + 2) & 0xFFFF);
             valueStart = position + 4;
         }
         if ((long) valueStart + (long) charCount * 2 > limit) {
-            return Result.fail("AXML_TRUNCATED", "UTF-16 строка выходит за границы пула");
+            return Result.fail("AXML_TRUNCATED", "UTF-16 string extends beyond pool");
         }
         char[] chars = new char[charCount];
         for (int i = 0; i < charCount; i++) {
@@ -300,8 +301,8 @@ public final class BinaryXmlWriter {
         int nameIndex = attributeNameIndex(attributeName, resourceId);
         if (nameIndex < 0) {
             return Result.fail("AXML_ATTRIBUTE_NOT_IN_MAP",
-                    "Атрибут " + attributeName + " отсутствует в resource map; "
-                            + "добавление такого атрибута потребовало бы перестройки пула");
+                    "Attribute " + attributeName + " missing from resource map; "
+                            + "adding it would require rebuilding the pool");
         }
         int valueIndex = internString(value);
         ByteBuffer buffer = ByteBuffer.wrap(reference.chunk.body).order(ByteOrder.LITTLE_ENDIAN);
@@ -358,7 +359,12 @@ public final class BinaryXmlWriter {
         if (fromMap >= 0) {
             return fromMap;
         }
-        return strings.indexOf(attributeName);
+        int index = internString(attributeName);
+        while (resourceMap.size() <= index) {
+            resourceMap.add(0);
+        }
+        resourceMap.set(index, resourceId);
+        return index;
     }
 
     /** Добавляет дочерний элемент с указанными строковыми атрибутами. */
@@ -379,19 +385,15 @@ public final class BinaryXmlWriter {
         for (String[] attribute : attributes) {
             String attrName = attribute[0];
             int resourceId = resourceIdOf(attrName);
-            int mappedIndex = resourceId > 0 ? attributeStringIndex(resourceId) : -1;
-            if (resourceId > 0 && mappedIndex < 0) {
-                if (resourceId == RES_ANDROID_NAME) {
-                    return Result.fail("AXML_ATTRIBUTE_NOT_IN_MAP",
-                            "Атрибут android:name отсутствует в resource map документа: "
-                                    + "добавление элемента невозможно без перестройки пула строк");
-                }
-                continue;
-            }
+            int mappedIndex = resourceId > 0 ? attributeNameIndex(attrName, resourceId) : -1;
             int nameIdx = mappedIndex >= 0 ? mappedIndex : internString(attrName);
             int valueIdx = internString(attribute[1]);
-            usable.add(new int[] {nameIdx, valueIdx});
+            boolean isBoolean = resourceId == RES_ANDROID_EXPORTED
+                    || resourceId == RES_ANDROID_EXCLUDE_FROM_RECENTS;
+            usable.add(new int[] {nameIdx, valueIdx, isBoolean ? XmlValue.TYPE_INT_BOOLEAN : XmlValue.TYPE_STRING,
+                    isBoolean ? (Boolean.parseBoolean(attribute[1]) ? -1 : 0) : valueIdx});
         }
+        usable.sort((a, b) -> Integer.compare(resourceMap.get(a[0]), resourceMap.get(b[0])));
         int nameIndex = internString(elementName);
         int count = usable.size();
         int[] attributeNameIndexes = new int[count];
@@ -433,8 +435,8 @@ public final class BinaryXmlWriter {
             start.putInt(valueIndexes[i]);
             start.putShort((short) 8);         // размер typed value
             start.put((byte) 0);               // res0
-            start.put((byte) XmlValue.TYPE_STRING);
-            start.putInt(valueIndexes[i]);     // data = индекс строки
+            start.put((byte) usable.get(i)[2]);
+            start.putInt(usable.get(i)[3]);
         }
 
         ByteBuffer end = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
@@ -453,7 +455,7 @@ public final class BinaryXmlWriter {
         int closingIndex = findClosingChunk(parentChunkIndex);
         if (closingIndex < 0) {
             return Result.fail("AXML_UNBALANCED",
-                    "Для элемента " + String.join("/", parentPath) + " не найден закрывающий chunk");
+                    "No closing chunk found for element " + String.join("/", parentPath));
         }
         chunks.add(closingIndex, new Chunk(CHUNK_END_ELEMENT, 16, end.array()));
         chunks.add(closingIndex, new Chunk(CHUNK_START_ELEMENT, 16, start.array()));
@@ -484,6 +486,7 @@ public final class BinaryXmlWriter {
             case "excludeFromRecents": return RES_ANDROID_EXCLUDE_FROM_RECENTS;
             case "taskAffinity": return RES_ANDROID_TASK_AFFINITY;
             case "theme": return RES_ANDROID_THEME;
+            case "process": return RES_ANDROID_PROCESS;
             default: return -1;
         }
     }
@@ -541,7 +544,7 @@ public final class BinaryXmlWriter {
             }
         }
         return Result.fail("AXML_PATH_NOT_FOUND",
-                "Элемент не найден по пути " + String.join("/", path));
+                "Element not found at path " + String.join("/", path));
     }
 
     private static boolean matchesPath(List<String> stack, String[] path) {
@@ -556,16 +559,16 @@ public final class BinaryXmlWriter {
     /** Собирает итоговый документ: новый string pool + изменённые chunk. */
     public byte[] write() {
         byte[] pool = buildStringPool();
+        ByteBuffer map = ByteBuffer.allocate(8 + resourceMap.size() * 4).order(ByteOrder.LITTLE_ENDIAN);
+        map.putShort((short) CHUNK_RESOURCE_MAP);
+        map.putShort((short) 8);
+        map.putInt(map.capacity());
+        for (int resourceId : resourceMap) map.putInt(resourceId);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        int total = 8 + pool.length;
+        int total = 8 + pool.length + map.capacity();
         List<byte[]> serialized = new ArrayList<>();
         for (Chunk chunk : chunks) {
-            if (chunk.type == CHUNK_STRING_POOL) {
-                continue;
-            }
-            if (chunk.type == CHUNK_RESOURCE_MAP) {
-                serialized.add(chunk.body);
-                total += chunk.body.length;
+            if (chunk.type == CHUNK_STRING_POOL || chunk.type == CHUNK_RESOURCE_MAP) {
                 continue;
             }
             serialized.add(chunk.body);
@@ -575,6 +578,7 @@ public final class BinaryXmlWriter {
         writeShort(out, 8);
         writeInt(out, total);
         out.write(pool, 0, pool.length);
+        out.write(map.array(), 0, map.capacity());
         for (byte[] chunk : serialized) {
             out.write(chunk, 0, chunk.length);
         }

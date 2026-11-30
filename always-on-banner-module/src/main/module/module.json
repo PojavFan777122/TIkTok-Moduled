@@ -1,0 +1,10 @@
+{
+  "id": "dev.moduled.always_on_banner",
+  "name": "Always on banner",
+  "description": "Always enables TikTok's two profile banner feature flags, following MargyT. Detects compatible experiment readers by method structure across updates. Profile layout and server support still determine banner availability.",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "entrypoint": "dev.moduled.banner.AlwaysOnBannerModule",
+  "targetPackages": ["com.zhiliaoapp.musically"]
+}

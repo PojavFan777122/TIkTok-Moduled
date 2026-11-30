@@ -73,16 +73,8 @@ public class PatcherEngineTest {
         outDir = folder.newFolder("out");
     }
 
-    private byte[] fakeDex() {
-        // Заголовок DEX: magic + минимально правдоподобные поля (ТЗ §10.4).
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] header = new byte[0x70];
-        System.arraycopy(new byte[] {'d', 'e', 'x', '\n', '0', '3', '5', '\0'}, 0, header, 0, 8);
-        header[8] = 0; header[9] = 0; header[10] = 0; header[11] = 0; // signature placeholder
-        System.arraycopy(new byte[] {0x70, 0, 0, 0}, 0, header, 36, 4); // header_size
-        System.arraycopy(new byte[] {0x78, 0x56, 0x34, 0x12}, 0, header, 40, 4); // endian tag
-        out.write(header, 0, header.length);
-        return out.toByteArray();
+    private byte[] fakeDex() throws Exception {
+        return ApplicationDexEditorTest.hostDex(false);
     }
 
     private File buildFakeApk() throws Exception {
@@ -187,10 +179,10 @@ public class PatcherEngineTest {
         assertTrue(plan.addedEntries.contains("lib/arm64-v8a/libtmoduled-hook.so"));
         assertFalse(plan.addedEntries.contains("lib/armeabi-v7a/libtmoduled-hook.so"));
         assertNotNull(plan.entryPoint);
-        assertEquals("dev.moduled.runtime.RuntimeApplication",
+        assertEquals(APP_CLASS,
                 plan.entryPoint.runtimeClassName);
         assertEquals(APP_CLASS, plan.entryPoint.originalApplicationName);
-        assertEquals(EntryPointAnalysis.Strategy.WRAP_EXISTING_APPLICATION,
+        assertEquals(EntryPointAnalysis.Strategy.INJECT_EXISTING_APPLICATION,
                 plan.entryPoint.strategy);
         assertTrue(plan.signatureFingerprint.contains("AA:BB"));
     }
@@ -208,7 +200,7 @@ public class PatcherEngineTest {
         assertFalse(planned.value().canProceed());
         String text = planned.value().toText();
         assertTrue(text.contains("package ID"));
-        assertTrue(text.contains("БЛОКЕР"));
+        assertTrue(text.contains("BLOCKER"));
     }
 
     @Test
@@ -218,7 +210,7 @@ public class PatcherEngineTest {
         assertTrue(planned.isOk());
         assertFalse("смена package ID — отдельный профиль (§7.7)",
                 planned.value().canProceed());
-        assertTrue(planned.value().toText().contains("отдельного профиля"));
+        assertTrue(planned.value().toText().contains("separate compatibility profile"));
     }
 
     @Test
@@ -229,7 +221,7 @@ public class PatcherEngineTest {
         assertTrue(planned.isOk());
         assertFalse("конфликт подписи обязан блокировать патч до установки (§7.8)",
                 planned.value().canProceed());
-        assertTrue(planned.value().toText().contains("конфликт подписи"));
+        assertTrue(planned.value().toText().contains("signature conflict"));
     }
 
     @Test
@@ -310,7 +302,7 @@ public class PatcherEngineTest {
             assertEquals(PACKAGE, root.stringAttribute("package"));
             assertEquals(VERSION_NAME, root.stringAttribute("versionName"));
             XmlElement application = root.firstChild("application");
-            assertEquals(ManifestEditor.RUNTIME_APPLICATION, application.stringAttribute("name"));
+            assertEquals(APP_CLASS, application.stringAttribute("name"));
             boolean launcherFound = false;
             boolean recoveryFound = false;
             for (XmlElement activity : application.descendantsNamed("activity")) {
@@ -494,7 +486,7 @@ public class PatcherEngineTest {
         assertFalse("патч с блокерами не должен публиковать файл",
                 patched.value().succeeded());
         assertEquals(null, patched.value().output);
-        assertTrue(patched.value().toReportText().contains("БЛОКЕР"));
+        assertTrue(patched.value().toReportText().contains("BLOCKER"));
     }
 
     @Test

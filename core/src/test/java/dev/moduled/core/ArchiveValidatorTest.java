@@ -51,7 +51,48 @@ public class ArchiveValidatorTest {
         assertArrayEquals(VALID_MANIFEST.getBytes(StandardCharsets.UTF_8), archive.get("module.json"));
     }
 
-    /** PKG-01: ровно два файла в корне — всё остальное требует v2. */
+    @Test
+    public void acceptsFactoryConfigByteForByte() throws IOException {
+        byte[] defaults = "\uFEFFenabled=true\r\nkey=значение  ".getBytes(StandardCharsets.UTF_8);
+        Path zip = TestZip.write(tmp.newFolder("defaults").toPath(), "module.zip", List.of(
+                TestZip.entry("module.json", VALID_MANIFEST),
+                TestZip.entry("classes.dex", DexValidatorTest.validDex()),
+                TestZip.entry("default-config.txt", defaults)));
+        Result<ModuleManifest> result = ArchiveValidator.validateModulePackage(zip);
+        assertTrue(result.errorMessage(), result.isOk());
+        assertArrayEquals(defaults, ArchiveValidator.validate(zip).value().get("default-config.txt"));
+    }
+
+    @Test
+    public void acceptsEmptyFactoryConfig() throws IOException {
+        Path zip = TestZip.write(tmp.newFolder("emptydefaults").toPath(), "module.zip", List.of(
+                TestZip.entry("module.json", VALID_MANIFEST),
+                TestZip.entry("classes.dex", DexValidatorTest.validDex()),
+                TestZip.entry("default-config.txt", new byte[0])));
+        assertTrue(ArchiveValidator.validateModulePackage(zip).isOk());
+    }
+
+    @Test
+    public void rejectsInvalidFactoryConfig() throws IOException {
+        Path zip = TestZip.write(tmp.newFolder("invaliddefaults").toPath(), "module.zip", List.of(
+                TestZip.entry("module.json", VALID_MANIFEST),
+                TestZip.entry("classes.dex", DexValidatorTest.validDex()),
+                TestZip.entry("default-config.txt", new byte[] {(byte) 0xC3, 0x28})));
+        assertEquals("CONFIG_NOT_UTF8", ArchiveValidator.validateModulePackage(zip).errorCode());
+    }
+
+    @Test
+    public void rejectsOversizedFactoryConfig() throws IOException {
+        byte[] defaults = new byte[Limits.MAX_CONFIG_BYTES + 1];
+        Arrays.fill(defaults, (byte) 'x');
+        Path zip = TestZip.write(tmp.newFolder("bigdefaults").toPath(), "module.zip", List.of(
+                TestZip.entry("module.json", VALID_MANIFEST),
+                TestZip.entry("classes.dex", DexValidatorTest.validDex()),
+                TestZip.entry("default-config.txt", defaults)));
+        assertEquals("ARCHIVE_ENTRY_TOO_LARGE", ArchiveValidator.validateModulePackage(zip).errorCode());
+    }
+
+    /** Only the manifest, DEX and optional factory config may appear at the root. */
     @Test
     public void rejectsLayoutViolations() throws IOException {
         Path dir = tmp.newFolder("layout").toPath();
@@ -61,6 +102,13 @@ public class ArchiveValidatorTest {
                 TestZip.entry("classes.dex", DexValidatorTest.validDex()),
                 TestZip.entry("extra.txt", "hello")));
         assertEquals("PACKAGE_LAYOUT", ArchiveValidator.validateModulePackage(extraFile).errorCode());
+
+        Path extraWithDefaults = TestZip.write(dir, "extra-defaults.zip", List.of(
+                TestZip.entry("module.json", VALID_MANIFEST),
+                TestZip.entry("classes.dex", DexValidatorTest.validDex()),
+                TestZip.entry("default-config.txt", "enabled=true"),
+                TestZip.entry("extra.txt", "hello")));
+        assertEquals("PACKAGE_LAYOUT", ArchiveValidator.validateModulePackage(extraWithDefaults).errorCode());
 
         Path secondDex = TestZip.write(dir, "multidex.zip", List.of(
                 TestZip.entry("module.json", VALID_MANIFEST),

@@ -34,17 +34,18 @@ public final class SafeModeRecoveryActivity extends Activity {
         root.addView(title);
 
         TextView body = new TextView(this);
-        body.setText("Модули отключены: зарегистрировано несколько подтверждённых сбоев "
-                + "подряд. Приложение работает без пользовательских и комплектных модулей, "
-                + "включая модуль региона и внутренний менеджер.");
+        body.setText("Crash protection is active after two consecutive crashed launches "
+                + "or damaged safety state. Modules are disabled. "
+                + "The app is running without user or bundled modules, "
+                + "including the region module and in-app manager.");
         body.setPadding(0, dp(12), 0, dp(12));
         root.addView(body);
 
         RuntimeBootstrap bootstrap = RuntimeBootstrap.get();
         TextView details = new TextView(this);
         if (bootstrap == null) {
-            details.setText("Runtime не инициализирован в этом процессе: откройте приложение "
-                    + "заново или воспользуйтесь TModules для диагностики.");
+            details.setText("Runtime is not initialized in this process: reopen the app "
+                    + "or use TModules for diagnostics.");
         } else {
             details.setText(bootstrap.diagnostics().toReport());
             details.setTextIsSelectable(true);
@@ -52,7 +53,7 @@ public final class SafeModeRecoveryActivity extends Activity {
         root.addView(details);
 
         Button reset = new Button(this);
-        reset.setText("Выйти из safe mode и включить модули");
+        reset.setText("Exit safe mode and enable modules");
         reset.setMinimumHeight(dp(48));
         reset.setOnClickListener(view -> {
             RuntimeBootstrap current = RuntimeBootstrap.get();
@@ -60,8 +61,8 @@ public final class SafeModeRecoveryActivity extends Activity {
                 current.resetSafeMode("SafeModeRecoveryActivity");
             }
             TextView note = new TextView(SafeModeRecoveryActivity.this);
-            note.setText("Защёлка снята. Закройте и откройте приложение заново: "
-                    + "модули загружаются только при следующем запуске процесса.");
+            note.setText("Safe mode reset. Close and reopen the app: "
+                    + "modules load only when the process next starts.");
             note.setPadding(0, dp(12), 0, 0);
             root.addView(note);
             reset.setEnabled(false);
@@ -74,7 +75,7 @@ public final class SafeModeRecoveryActivity extends Activity {
         root.addView(reset, resetParams);
 
         Button close = new Button(this);
-        close.setText("Закрыть");
+        close.setText("Close");
         close.setMinimumHeight(dp(48));
         close.setOnClickListener(view -> finish());
         root.addView(close, new LinearLayout.LayoutParams(

@@ -58,7 +58,7 @@ public final class PatchPlan {
     /** Человекочитаемый план для экрана патчера и отчёта (§22). */
     public String toText() {
         StringBuilder sb = new StringBuilder();
-        sb.append("=== План патча ===\n");
+        sb.append("=== Patch plan ===\n");
         sb.append(analysis.toReportText());
         if (profile != null) {
             sb.append(profile.toText());
@@ -66,40 +66,40 @@ public final class PatchPlan {
         if (entryPoint != null) {
             sb.append(entryPoint.toText());
         }
-        sb.append("Повторный патч: ").append(repatch ? "да (вход уже изменён)" : "нет").append('\n');
-        sb.append("Целевой package ID: ").append(targetPackageId).append('\n');
-        sb.append("Сохраняемые ABI: ").append(keptAbis.isEmpty() ? "(все)" : keptAbis).append('\n');
+        sb.append("Repatch: ").append(repatch ? "yes (input already modified)" : "no").append('\n');
+        sb.append("Target package ID: ").append(targetPackageId).append('\n');
+        sb.append("Kept ABIs: ").append(keptAbis.isEmpty() ? "(all)" : keptAbis).append('\n');
         sb.append("Runtime DEX: ").append(runtimeDexEntry).append('\n');
         if (!excludedEntries.isEmpty()) {
-            sb.append("Исключаемые записи (").append(excludedEntries.size()).append("): ");
+            sb.append("Excluded entries (").append(excludedEntries.size()).append("): ");
             int shown = Math.min(excludedEntries.size(), 8);
             sb.append(excludedEntries.subList(0, shown));
             if (excludedEntries.size() > shown) {
-                sb.append(" … ещё ").append(excludedEntries.size() - shown);
+                sb.append(" … more: ").append(excludedEntries.size() - shown);
             }
             sb.append('\n');
         }
-        sb.append("Добавляемые записи:\n");
+        sb.append("Added entries:\n");
         for (String entry : addedEntries) {
             sb.append("  + ").append(entry).append('\n');
         }
         if (!conflicts.isEmpty()) {
-            sb.append("Конфликты и решения:\n");
+            sb.append("Conflicts and decisions:\n");
             for (ConflictResolver.Conflict conflict : conflicts) {
                 sb.append("  ! ").append(conflict).append('\n');
             }
         }
-        sb.append("Подпись: ").append(signatureFingerprint == null
-                ? "(не определена)" : signatureFingerprint)
-                .append(signatureKeyReused ? " — ключ сохранён для обновлений" : "").append('\n');
+        sb.append("Signature: ").append(signatureFingerprint == null
+                ? "(unknown)" : signatureFingerprint)
+                .append(signatureKeyReused ? " — key kept for updates" : "").append('\n');
         for (String warning : warnings) {
-            sb.append("ПРЕДУПРЕЖДЕНИЕ: ").append(warning).append('\n');
+            sb.append("WARNING: ").append(warning).append('\n');
         }
         for (String blocker : blockers) {
-            sb.append("БЛОКЕР: ").append(blocker).append('\n');
+            sb.append("BLOCKER: ").append(blocker).append('\n');
         }
-        sb.append("Вывод: ").append(canProceed()
-                ? "патч возможен" : "патч остановлен до устранения блокеров").append('\n');
+        sb.append("Conclusion: ").append(canProceed()
+                ? "ready to patch" : "patch blocked until the issues are resolved").append('\n');
         return sb.toString();
     }
 

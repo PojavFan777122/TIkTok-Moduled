@@ -72,7 +72,7 @@ public final class BundledModules {
         File bundledDir = new File(app.storageRoot(), "bundled");
         if (!bundledDir.isDirectory() && !bundledDir.mkdirs()) {
             return Result.fail("BUNDLED_NO_DIR",
-                    "Не удалось создать каталог комплектных модулей");
+                    "Could not create the bundled modules directory");
         }
         File archive = new File(bundledDir, assetName);
         try (InputStream in = context.getAssets().open(ASSETS_DIR + "/" + assetName);
@@ -84,7 +84,7 @@ public final class BundledModules {
             }
         } catch (IOException e) {
             return Result.fail("BUNDLED_EXTRACT_FAILED",
-                    "Не удалось извлечь " + assetName + ": " + e.getMessage());
+                    "Could not extract " + assetName + ": " + e.getMessage());
         }
         ModuleStore store = new ModuleStore(app.modulesRoot());
         // Замена существующего модуля с тем же ID требует отдельного

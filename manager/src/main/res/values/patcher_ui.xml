@@ -1,48 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="patcher_section_apk">APK</string>
-    <string name="patcher_section_settings">Настройки</string>
-    <string name="patcher_info_installer_check">Проверка установщика</string>
-    <string name="patcher_check_passed">пройдена (%1$d условий)</string>
-    <string name="patcher_install_copying">Передача APK установщику…</string>
-    <string name="patcher_install_copying_progress">Передано в установщик: %1$d%%</string>
-    <string name="patcher_install_done">Установка запрошена</string>
-    <string name="patcher_install_failed_title">Установщик отказал</string>
-    <string name="patcher_install_failed">Установка не удалась: %1$s</string>
-    <string name="patcher_install_session_failed">Установка через сессию недоступна (%1$s), пробую системный установщик.</string>
-    <string name="patcher_install_status_unknown">код %1$d</string>
-    <string name="patcher_error_verify_structure">Готовый APK нарушает требования установщика Android (например, сжатый resources.arsc или невыровненные библиотеки). Подробности в журнале ниже.</string>
-    <string name="patcher_error_output_corrupt">Опубликованный APK повреждён при сохранении: файл не совпал с подписанным. Папка результата или свободное место недоступны.</string>
-    <string name="patcher_error_sign_failed">Не удалось подписать APK. Подробности в журнале ниже.</string>
-    <string name="patcher_error_output_unwritable">Нет доступа к папке результата — Android запретил запись. Подробности в журнале ниже.</string>
-    <string name="patcher_error_generic">Патч не завершён: подробности в журнале ниже.</string>
-    <string name="patcher_all_files_hint">APK сохраняется в папку приложения: Android не даёт писать в /storage/emulated/0 без доступа «Все файлы».</string>
-    <string name="patcher_all_files_hint_action">Разрешить</string>
-    <string name="patcher_all_files_hint_settings_missing">Настройки доступа недоступны на этом устройстве</string>
-    <string name="patcher_section_signing">Подпись</string>
-    <string name="patcher_settings_note">Выберите одну или несколько архитектур для сборки.</string>
-    <string name="patcher_apk_format_note">Нужен один базовый APK; split APK и файлы .apks не поддерживаются.</string>
+    <string name="patcher_section_settings">Settings</string>
+    <string name="patcher_info_installer_check">Installer checks</string>
+    <string name="patcher_check_passed">passed (%1$d checks)</string>
+    <string name="patcher_install_copying">Handing the APK to the installer…</string>
+    <string name="patcher_install_copying_progress">Handed to the installer: %1$d%%</string>
+    <string name="patcher_install_done">Installation requested</string>
+    <string name="patcher_install_failed_title">The installer refused</string>
+    <string name="patcher_install_failed">Installation failed: %1$s</string>
+    <string name="patcher_install_session_failed">Session installation is unavailable (%1$s), trying the system installer.</string>
+    <string name="patcher_install_status_unknown">code %1$d</string>
+    <string name="patcher_error_verify_structure">The patched APK breaks Android installer rules (for example, a compressed resources.arsc or unaligned native libraries). See the log below.</string>
+    <string name="patcher_error_output_corrupt">The published APK was damaged while saving: the file no longer matches the signed one. Check the output folder and free space.</string>
+    <string name="patcher_error_sign_failed">Could not sign the APK. See the log below for details.</string>
+    <string name="patcher_error_output_unwritable">The output folder is not writable — Android denied access. See the log below.</string>
+    <string name="patcher_error_generic">The patch did not finish: see the log below.</string>
+    <string name="patcher_all_files_hint">The APK is saved to the app folder: Android blocks writing to /storage/emulated/0 without "All files" access.</string>
+    <string name="patcher_all_files_hint_action">Allow</string>
+    <string name="patcher_all_files_hint_settings_missing">Access settings are not available on this device</string>
+    <string name="patcher_section_signing">Signing</string>
+    <string name="patcher_settings_note">Choose one or more architectures to include.</string>
+    <string name="patcher_apk_format_note">A single base APK is required; split APKs and .apks files are not supported.</string>
 
-    <string name="patcher_signing_ready_default">Автоматический ключ готов</string>
-    <string name="patcher_signing_ready_external">Пользовательский ключ готов</string>
-    <string name="patcher_signing_unavailable">Ключ подписи недоступен</string>
-    <string name="patcher_signing_status_content_description">Состояние ключа подписи. Чувствительные данные скрыты.</string>
-    <string name="patcher_running_content_description">Патч выполняется. Подробности не отображаются во время выполнения.</string>
+    <string name="patcher_signing_ready_default">Automatic signing key ready</string>
+    <string name="patcher_signing_ready_external">Custom signing key ready</string>
+    <string name="patcher_signing_unavailable">Signing key unavailable</string>
+    <string name="patcher_signing_status_content_description">Signing key state. Sensitive data is hidden.</string>
+    <string name="patcher_running_content_description">Patching is in progress. Details are hidden while it runs.</string>
 
-    <string name="patcher_report_analysis_title">Подробности анализа APK</string>
-    <string name="patcher_report_plan_title">Подробности плана патча</string>
-    <string name="patcher_error_details_title">Технические сведения об ошибке</string>
+    <string name="patcher_report_analysis_title">APK analysis details</string>
+    <string name="patcher_report_plan_title">Patch plan details</string>
+    <string name="patcher_error_details_title">Technical error details</string>
     <string name="patcher_report_header_collapsed">▸ %1$s</string>
     <string name="patcher_report_header_expanded">▾ %1$s</string>
-    <string name="patcher_report_expand_description">Развернуть раздел «%1$s». Подробности скрыты.</string>
-    <string name="patcher_report_collapse_description">Свернуть раздел «%1$s».</string>
-    <string name="patcher_report_content_description">Подробный технический отчёт, доступный после раскрытия</string>
-    <string name="patcher_report_copy_description">Скопировать подробный отчёт раздела «%1$s»</string>
+    <string name="patcher_report_expand_description">Expand “%1$s”. Details are hidden.</string>
+    <string name="patcher_report_collapse_description">Collapse “%1$s”.</string>
+    <string name="patcher_report_content_description">Detailed technical report, available after expansion</string>
+    <string name="patcher_report_copy_description">Copy the detailed “%1$s” report</string>
 
-    <string name="patcher_keystore_key_title">Выберите ключ подписи</string>
-    <string name="patcher_keystore_key_option">Ключ %1$d</string>
-
-    <style name="ThemeOverlay.Moduled.Patcher.CheckBox" parent="ThemeOverlay.Material3">
-        <item name="checkboxStyle">@style/Widget.Material3.CompoundButton.CheckBox</item>
-    </style>
+    <string name="patcher_keystore_key_title">Choose a signing key</string>
+    <string name="patcher_keystore_key_option">Key %1$d</string>
 </resources>

@@ -90,17 +90,17 @@ public final class ConflictResolver {
             }
             if (!allowRenaming) {
                 conflicts.add(new Conflict(kind, entry, Decision.KEEP_ORIGINAL,
-                        "запись уже присутствует во входном APK", null));
+                        "entry already exists in the input APK", null));
                 continue;
             }
             String renamed = uniqueName(entry, originals);
             if (renamed == null) {
                 conflicts.add(new Conflict(kind, entry, Decision.REJECT,
-                        "не удалось подобрать уникальное имя после 100 попыток", null));
+                        "could not find a unique name after 100 attempts", null));
             } else {
                 originals.put(renamed, kind);
                 conflicts.add(new Conflict(kind, entry, Decision.RENAME_ADDED,
-                        "имя занято во входном APK", renamed));
+                        "name already used in the input APK", renamed));
             }
         }
         return conflicts;
@@ -109,18 +109,18 @@ public final class ConflictResolver {
     /** Замена собственной записи платформы при повторном патче (PAT-11). */
     public static Conflict replaced(String name) {
         return new Conflict(kindOf(name), name, Decision.REPLACE,
-                "повторный патч: запись платформы заменяется новой версией", null);
+                "repatch: platform entry replaced with a new version", null);
     }
 
     /** Конфликт package ID: смена package ID — отдельный профиль (§7.7). */
     public static Conflict resolvePackageId(String originalPackageId, String requestedPackageId) {
         if (originalPackageId.equals(requestedPackageId)) {
             return new Conflict(Kind.PACKAGE, originalPackageId, Decision.KEEP_ORIGINAL,
-                    "package ID совпадает с входным APK", null);
+                    "package ID matches the input APK", null);
         }
         return new Conflict(Kind.PACKAGE, requestedPackageId, Decision.REJECT,
-                "смена package ID требует отдельного профиля совместимости; "
-                        + "входной APK: " + originalPackageId, null);
+                "changing the package ID requires a separate compatibility profile; "
+                        + "input APK: " + originalPackageId, null);
     }
 
     /**
@@ -134,17 +134,17 @@ public final class ConflictResolver {
                                             String newSignatureFingerprint) {
         if (existingSignatureFingerprint == null || existingSignatureFingerprint.isEmpty()) {
             return new Conflict(Kind.SIGNATURE_BLOCK, newSignatureFingerprint, Decision.ADD_NEW,
-                    "установленной подписи не обнаружено", null);
+                    "no installed signature found", null);
         }
         if (existingSignatureFingerprint.equalsIgnoreCase(newSignatureFingerprint)) {
             return new Conflict(Kind.SIGNATURE_BLOCK, newSignatureFingerprint,
-                    Decision.KEEP_ORIGINAL, "подпись совпадает: обновление возможно", null);
+                    Decision.KEEP_ORIGINAL, "signature matches: update possible", null);
         }
         return new Conflict(Kind.SIGNATURE_BLOCK, newSignatureFingerprint, Decision.REJECT,
-                "конфликт подписи: установленный пакет подписан "
-                        + shortFingerprint(existingSignatureFingerprint) + ", новый — "
+                "signature conflict: installed package signed with "
+                        + shortFingerprint(existingSignatureFingerprint) + ", new key: "
                         + shortFingerprint(newSignatureFingerprint)
-                        + ". Обновление без удаления невозможно.", null);
+                        + ". Updating requires uninstalling the app first.", null);
     }
 
     public static Kind kindOf(String entry) {
@@ -186,7 +186,7 @@ public final class ConflictResolver {
 
     private static String shortFingerprint(String fingerprint) {
         if (fingerprint == null || fingerprint.length() <= 16) {
-            return fingerprint == null ? "(нет)" : fingerprint;
+            return fingerprint == null ? "(none)" : fingerprint;
         }
         return fingerprint.substring(0, 16) + "…";
     }

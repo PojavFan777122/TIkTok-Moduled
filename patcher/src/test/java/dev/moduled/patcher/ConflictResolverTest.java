@@ -56,7 +56,7 @@ public class ConflictResolverTest {
         ConflictResolver.Conflict conflict =
                 ConflictResolver.resolvePackageId("com.example.host", "com.example.host.mod");
         assertEquals(ConflictResolver.Decision.REJECT, conflict.decision);
-        assertTrue(conflict.reason.contains("отдельного профиля"));
+        assertTrue(conflict.reason.contains("separate compatibility profile"));
     }
 
     @Test
@@ -71,7 +71,7 @@ public class ConflictResolverTest {
         ConflictResolver.Conflict conflict = ConflictResolver.resolveSignature(
                 "AA:BB:CC:DD:EE:FF:00:11:22:33", "11:22:33:44:55:66:77:88:99:AA");
         assertEquals(ConflictResolver.Decision.REJECT, conflict.decision);
-        assertTrue(conflict.reason.contains("конфликт подписи"));
+        assertTrue(conflict.reason.contains("signature conflict"));
     }
 
     @Test

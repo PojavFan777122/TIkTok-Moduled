@@ -55,9 +55,21 @@ public final class CrashReporter {
     }
 
     public Thread.UncaughtExceptionHandler install(String processName, String sessionId,
-                                                   boolean safeMode) {
+                                                    boolean safeMode) {
         return reports.install(PRODUCT, processName, sessionId, safeMode,
                 "runtime=" + RuntimeVersion.VERSION);
+    }
+
+    Thread.UncaughtExceptionHandler install(String processName, String sessionId,
+                                            boolean safeMode, Runnable onCrash) {
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        return installWithPrevious(processName, sessionId, safeMode, (thread, error) -> {
+            try {
+                onCrash.run();
+            } finally {
+                if (previous != null) previous.uncaughtException(thread, error);
+            }
+        });
     }
 
     public Thread.UncaughtExceptionHandler installWithPrevious(

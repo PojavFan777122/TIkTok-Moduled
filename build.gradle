@@ -5,6 +5,7 @@
 // поэтому здесь нет allprojects { repositories { ... } }.
 buildscript {
     ext.agpVersion = '8.6.1'
+    ext.kotlinVersion = '2.0.21'
     ext.compileSdkVersion = 35
     ext.minSdkVersion = 28
     ext.targetSdkVersion = 35
@@ -19,12 +20,28 @@ buildscript {
     }
     dependencies {
         classpath "com.android.tools.build:gradle:$agpVersion"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
+        classpath "org.jetbrains.kotlin:compose-compiler-gradle-plugin:$kotlinVersion"
     }
 }
 
 // resolveAndroidJar/requireAndroidJar доступны всем подпроектам через rootProject.
 // Применяется ПОСЛЕ buildscript: в Gradle buildscript-блок обязан идти первым.
 apply from: 'gradle/android-jar.gradle'
+
+// Forked test and D8 JVMs have their own heaps; org.gradle.jvmargs does not
+// constrain them. Keep one test process and bound the external Java tasks too.
+subprojects {
+    tasks.withType(Test).configureEach {
+        maxHeapSize = '512m'
+        maxParallelForks = 1
+        jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:ActiveProcessorCount=2'
+    }
+    tasks.withType(JavaExec).configureEach {
+        maxHeapSize = '512m'
+        jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:ActiveProcessorCount=2'
+    }
+}
 
 tasks.register('clean', Delete) {
     delete rootProject.layout.buildDirectory

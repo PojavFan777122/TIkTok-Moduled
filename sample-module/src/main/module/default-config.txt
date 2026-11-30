@@ -1,0 +1,3 @@
+# Sample module factory config.
+# Enable the demonstration log message.
+enabled=true

@@ -95,19 +95,19 @@ public final class PatcherEngine {
         if (profile != null) {
             List<String> mismatches = profile.mismatchReasons(analysis);
             for (String mismatch : mismatches) {
-                plan.block("Профиль " + profile.id + " не подходит: " + mismatch);
+            plan.block("Profile " + profile.id + " does not match: " + mismatch);
             }
         }
         if (analysis.dexEntries.isEmpty()) {
-            plan.block("В APK нет ни одного DEX: это не запускаемое приложение");
+            plan.block("APK has no DEX files: this is not a runnable app");
         }
         if (analysis.signatureFiles.isEmpty()) {
-            plan.warn("Вход не подписан (нет META-INF/*.SF|.RSA|.DSA|.EC): "
-                    + "возможно, это split или распакованный APK");
+            plan.warn("Input has no v1 signature files (META-INF/*.SF|.RSA|.DSA|.EC): "
+                    + "it may be a split or unpacked APK");
         }
         if (analysis.looksLikeSplit) {
-            plan.block("Вход похож на split-APK (" + (analysis.splitName != null
-                    ? analysis.splitName : apk.getName()) + "): патчится только базовый APK");
+            plan.block("Input looks like a split APK (" + (analysis.splitName != null
+                    ? analysis.splitName : apk.getName()) + "): only a base APK can be patched");
         }
 
         // Точка запуска — по фактическому анализу manifest (PAT-08). При
@@ -116,7 +116,7 @@ public final class PatcherEngine {
         // отсутствуют или повреждены, патч блокируется: молча записывать
         // RuntimeApplication как originalApplication нельзя.
         String restoredOriginalApplication = null;
-        if (isRuntimeApplicationName(analysis.applicationName)) {
+        if (isRuntimeApplicationName(analysis.applicationName) || analysis.alreadyPatched()) {
             Result<String> restored = originalApplicationFromAdapter(apk);
             if (!restored.isOk()) {
                 plan.block(restored.errorCode() + ": " + restored.errorMessage());
@@ -128,15 +128,15 @@ public final class PatcherEngine {
                 analysis, restoredOriginalApplication);
         plan.entryPoint(entryPoint);
         if (entryPoint.strategy == EntryPointAnalysis.Strategy.UNSUPPORTED) {
-            plan.block("Точка запуска не определена: manifest не читается");
+            plan.block("Entry point undefined: could not read manifest");
         }
 
         // Повторный патч (PAT-11).
         RepatchDetector.Verdict repatch = RepatchDetector.detect(analysis, apk);
         plan.repatch(repatch.repatched);
         if (repatch.repatched) {
-            plan.warn("Вход уже изменён платформой. Патч будет повторным: "
-                    + "маркеры " + repatch.markers);
+            plan.warn("Input already modified by the platform. This is a repatch: "
+                    + "markers " + repatch.markers);
         }
 
         // ABI: оставляем только выбранные и реально присутствующие (PAT-05).
@@ -153,15 +153,15 @@ public final class PatcherEngine {
                     }
                 }
                 if (keep.isEmpty()) {
-                    plan.block("Выбранные ABI отсутствуют во входном APK: " + selectedAbis
-                            + ", найдены " + analysis.abis);
+                    plan.block("Selected ABIs are missing from input APK: " + selectedAbis
+                            + ", found " + analysis.abis);
                 } else {
-                    plan.warn("Входной APK не содержит native-библиотек; hook backend "
-                            + "добавлен для выбранных ABI: " + keep);
+                    plan.warn("Input APK has no native libraries; hook backend "
+                            + "added for selected ABIs: " + keep);
                 }
             } else {
-                plan.block("Выбранные ABI отсутствуют во входном APK: " + selectedAbis
-                        + ", найдены " + analysis.abis);
+                plan.block("Selected ABIs are missing from input APK: " + selectedAbis
+                        + ", found " + analysis.abis);
             }
         }
         if (keep.isEmpty()) {
@@ -171,12 +171,12 @@ public final class PatcherEngine {
                 // hook backend был доступен на устройстве.
                 keep = new ArrayList<>(payload.nativeLibraries.keySet());
                 if (!keep.isEmpty()) {
-                    plan.warn("Входной APK не содержит native-библиотек; hook backend "
-                            + "добавлен для ABI из payload: " + keep);
+                    plan.warn("Input APK has no native libraries; hook backend "
+                            + "added for payload ABIs: " + keep);
                 }
             } else {
-                plan.warn("ABI не выбраны: native hook backend берётся для всех найденных "
-                        + keep + ". Лучше выбрать явно (PAT-05).");
+                plan.warn("No ABIs selected: using the native hook backend for all detected ABIs "
+                        + keep + ". Explicit selection is recommended (PAT-05).");
             }
         }
         for (String abi : keep) {
@@ -190,8 +190,8 @@ public final class PatcherEngine {
         if (!missingNative.isEmpty()) {
             // PAT-05: без native hook backend перехват методов недоступен —
             // это видно в плане и в диагностике, но патч не блокирует (§27).
-            plan.warn("Нет native hook backend для ABI " + missingNative
-                    + ": перехват методов будет недоступен, модули без хуков работают");
+            plan.warn("No native hook backend for ABIs " + missingNative
+                    + ": method hooking unavailable; modules without hooks still work");
         }
 
         // Runtime должен быть настоящим APK DEX, а не asset: Application и Pine
@@ -225,7 +225,7 @@ public final class PatcherEngine {
         if (ConflictResolver.hasBlocking(conflicts)) {
             for (ConflictResolver.Conflict conflict : conflicts) {
                 if (conflict.decision == ConflictResolver.Decision.REJECT) {
-                    plan.block("Неразрешимый конфликт: " + conflict);
+                plan.block("Unresolved conflict: " + conflict);
                 }
             }
         }
@@ -316,7 +316,7 @@ public final class PatcherEngine {
             return Result.ok(outcome.build());
         }
 
-        report(progress, 3, "Проверка входного APK");
+        report(progress, 3, "Checking input APK");
         Result<Void> unchanged = verifyInputSnapshot(plan, apk);
         if (!unchanged.isOk()) {
             return Result.fail(unchanged.errorCode(), unchanged.errorMessage());
@@ -324,7 +324,7 @@ public final class PatcherEngine {
 
         if (!workDirectory.isDirectory() && !workDirectory.mkdirs()) {
             return Result.fail("PATCH_NO_WORKDIR",
-                    "Не удалось создать рабочий каталог: " + workDirectory);
+                    "Could not create working directory: " + workDirectory);
         }
         File unsigned = new File(workDirectory, "unsigned-" + System.nanoTime() + ".apk");
         File signed = new File(workDirectory, "signed-" + System.nanoTime() + ".apk");
@@ -342,7 +342,7 @@ public final class PatcherEngine {
             outcome.addManifestDiff(ManifestEditor.diffText(edit.value().changes));
 
             byte[] adapterJson = buildAdapterJson(plan);
-            report(progress, 8, "Упаковка APK");
+            report(progress, 8, "Packing APK");
             Result<Void> repacked = repack(apk, unsigned, edit.value().manifestBytes, plan,
                     adapterJson, progress);
             if (!repacked.isOk()) {
@@ -367,24 +367,24 @@ public final class PatcherEngine {
             if (!key.isOk()) {
                 return Result.fail(key.errorCode(), key.errorMessage());
             }
-            report(progress, 82, "Подпись APK");
+            report(progress, 82, "Signing APK");
             // Подпись идёт во внутренний рабочий каталог: писать напрямую в
             // общую папку нельзя — на Android 10+ scoped storage отдаёт EPERM.
             Integer hostMinSdk = plan.analysis == null ? null : plan.analysis.minSdkVersion;
             boolean v1Signing = hostMinSdk == null || hostMinSdk < 24;
             // Формулировка без слова «подпись»: отчёт проходит через
             // redactSensitiveDetail и такие строки скрываются целиком.
-            outcome.addCheck("Схемы APK: v2, v3"
+            outcome.addCheck("APK signature schemes: v2, v3"
                     + (v1Signing
-                       ? " и v1 (host minSdk " + hostMinSdk + " < 24)"
-                       : " (v1 не нужна: host minSdk " + hostMinSdk + ')'));
+                            ? " and v1 (host minSdk " + hostMinSdk + " < 24)"
+                            : " (v1 not required: host minSdk " + hostMinSdk + ')'));
             Result<Void> signResult = sign(unsigned, signed, key.value(), v1Signing);
             if (!signResult.isOk()) {
                 return Result.fail(signResult.errorCode(), signResult.errorMessage());
             }
             outcome.signatureFingerprint(key.value().fingerprint);
 
-            report(progress, 90, "Проверка подписи и структуры");
+            report(progress, 90, "Verifying signature and structure");
             Result<Void> verified = verify(signed, plan, edit.value().manifestBytes.length);
             if (!verified.isOk()) {
                 return Result.fail(verified.errorCode(), verified.errorMessage());
@@ -404,13 +404,13 @@ public final class PatcherEngine {
             }
             if (!structure.value().installable()) {
                 return Result.fail("VERIFY_STRUCTURE",
-                        "Установщик отклонит APK: "
+                        "The installer will reject this APK: "
                                 + String.join("; ", structure.value().problems));
             }
             long signedSize = signed.length();
             int signedEntries = entryNamesOf(signed).size();
 
-            report(progress, 96, "Публикация результата");
+            report(progress, 96, "Publishing result");
             File published = new File(outputDirectory, outputName);
             // Публикация только после всех проверок (§7.1).
             Result<Void> publishResult = publish(signed, published);
@@ -423,14 +423,14 @@ public final class PatcherEngine {
                 //noinspection ResultOfMethodCallIgnored
                 published.delete();
                 return Result.fail("PATCH_OUTPUT_CORRUPT",
-                        "Опубликованный APK повреждён: размер " + published.length()
-                                + " байт вместо " + signedSize);
+                        "Published APK is damaged: size " + published.length()
+                                + " bytes instead of " + signedSize);
             }
             if (entryNamesOf(published).size() != signedEntries) {
                 //noinspection ResultOfMethodCallIgnored
                 published.delete();
                 return Result.fail("PATCH_OUTPUT_CORRUPT",
-                        "Опубликованный APK повреждён: не совпадает число записей");
+                        "Published APK is damaged: entry count mismatch");
             }
             String publishedHash;
             try (FileInputStream publishedInput = new FileInputStream(published)) {
@@ -439,11 +439,11 @@ public final class PatcherEngine {
             outcome.output(published)
                     .sizeBytes(published.length())
                     .sha256(publishedHash);
-            report(progress, 100, "Готово");
+            report(progress, 100, "Done");
             return Result.ok(outcome.build());
         } catch (IOException | RuntimeException e) {
             return Result.fail("PATCH_FAILED",
-                    "Патч не удался: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                    "Patch failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
             // Исходный APK не изменяется (§7.1), временные файлы удаляются.
             //noinspection ResultOfMethodCallIgnored
@@ -488,6 +488,35 @@ public final class PatcherEngine {
     private Result<Void> repack(File apk, File target, final byte[] manifestBytes,
                                 final PatchPlan plan, byte[] adapterJson,
                                 final ProgressListener progress) {
+        final Map<String, byte[]> dexEdits = new LinkedHashMap<>();
+        if (plan.entryPoint.strategy == EntryPointAnalysis.Strategy.INJECT_EXISTING_APPLICATION) {
+            try (ZipFile zip = new ZipFile(apk)) {
+                for (String name : plan.analysis.dexEntries) {
+                    if (name.equals(plan.runtimeDexEntry)) {
+                        continue;
+                    }
+                    Result<byte[]> bytes = ZipEntrySupport.read(zip, zip.getEntry(name), Limits.MAX_DEX_BYTES);
+                    if (!bytes.isOk()) {
+                        return Result.fail(bytes.errorCode(), bytes.errorMessage());
+                    }
+                    Result<byte[]> edited = ApplicationDexEditor.instrument(bytes.value(),
+                            plan.entryPoint.originalApplicationName);
+                    if (!edited.isOk()) {
+                        return Result.fail(edited.errorCode(), edited.errorMessage());
+                    }
+                    if (edited.value() != null) {
+                        dexEdits.put(name, edited.value());
+                        break;
+                    }
+                }
+            } catch (IOException failure) {
+                return Result.fail("APPLICATION_DEX_READ", failure.toString());
+            }
+            if (dexEdits.isEmpty()) {
+                return Result.fail("APPLICATION_CLASS_MISSING", "Host Application is not defined in the APK: "
+                        + plan.entryPoint.originalApplicationName);
+            }
+        }
         Result<List<ZipRewriter.NewEntry>> additions = buildAdditions(plan, adapterJson);
         if (!additions.isOk()) {
             return Result.fail(additions.errorCode(), additions.errorMessage());
@@ -514,7 +543,7 @@ public final class PatcherEngine {
 
             @Override
             public byte[] replacement(String name) {
-                return "AndroidManifest.xml".equals(name) ? manifestBytes : null;
+                return "AndroidManifest.xml".equals(name) ? manifestBytes : dexEdits.get(name);
             }
 
             @Override
@@ -527,7 +556,7 @@ public final class PatcherEngine {
                 int percent = 8 + (int) (72L * processed / Math.max(1, total));
                 if (percent != lastPercent[0]) {
                     lastPercent[0] = percent;
-                    report(progress, percent, "Упаковка записей: " + processed + "/" + total);
+        report(progress, percent, "Packing entries: " + processed + "/" + total);
                 }
             }
         });
@@ -545,7 +574,7 @@ public final class PatcherEngine {
                     || RuntimePayload.ENTRY_MARKER.equals(entryName);
             if (!generated && (file == null || !file.isFile())) {
                 return Result.fail("PAYLOAD_MISSING",
-                        "Файл полезной нагрузки отсутствует: " + entryName);
+                    "Payload file missing: " + entryName);
             }
             if (ENTRY_ADAPTER_JSON.equals(entryName)) {
                 entries.add(ZipRewriter.NewEntry.ofBytes(entryName, ZipEntry.DEFLATED, adapterJson));
@@ -588,7 +617,7 @@ public final class PatcherEngine {
                 //noinspection ResultOfMethodCallIgnored
                 published.delete();
                 return Result.fail("PATCH_OUTPUT_UNWRITABLE",
-                        "Не удалось сохранить APK в " + directory + ": "
+                "Could not save APK to " + directory + ": "
                                 + copyFailed.getClass().getSimpleName()
                                 + (copyFailed.getMessage() == null
                                         ? "" : ": " + copyFailed.getMessage()));
@@ -601,7 +630,7 @@ public final class PatcherEngine {
      * генерируется патчером, поэтому файл не требуется.
      */
     private File payloadFile(String entryName) {
-        if (entryName != null && entryName.matches("classes(?:[2-9][0-9]*|1)?\\.dex")) {
+        if (entryName != null && entryName.matches("classes(?:[1-9][0-9]*)?\\.dex")) {
             return payload.dexFile;
         }
         if (ENTRY_ADAPTER_JSON.equals(entryName) || RuntimePayload.ENTRY_MARKER.equals(entryName)) {
@@ -641,7 +670,7 @@ public final class PatcherEngine {
             signer.sign();
             return Result.ok(null);
         } catch (Exception e) {
-            return Result.fail("SIGN_FAILED", "Подпись APK не удалась: "
+            return Result.fail("SIGN_FAILED", "APK signing failed: "
                     + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
@@ -656,16 +685,16 @@ public final class PatcherEngine {
                 for (ApkVerifier.IssueWithParams issue : result.getErrors()) {
                     errors.add(issue.toString());
                 }
-                return Result.fail("VERIFY_SIGNATURE", "Подпись не прошла проверку: " + errors);
+                return Result.fail("VERIFY_SIGNATURE", "Signature verification failed: " + errors);
             }
         } catch (Exception e) {
-            return Result.fail("VERIFY_SIGNATURE", "Проверка подписи не удалась: " + e.getMessage());
+            return Result.fail("VERIFY_SIGNATURE", "Could not verify signature: " + e.getMessage());
         }
         // 2. Manifest читается, package ID сохранён, launcher и authorities на месте (PAT-09, PAT-10).
         try (ZipFile zip = new ZipFile(signed)) {
             ZipEntry manifestEntry = zip.getEntry("AndroidManifest.xml");
             if (manifestEntry == null) {
-                return Result.fail("VERIFY_NO_MANIFEST", "В патченном APK нет AndroidManifest.xml");
+                return Result.fail("VERIFY_NO_MANIFEST", "Patched APK has no AndroidManifest.xml");
             }
             Result<byte[]> manifestBytes = ZipEntrySupport.read(zip, manifestEntry,
                     MAX_MANIFEST_BYTES);
@@ -676,23 +705,23 @@ public final class PatcherEngine {
                     dev.moduled.patcher.xml.BinaryXmlReader.parse(manifestBytes.value());
             if (!document.isOk()) {
                 return Result.fail("VERIFY_MANIFEST",
-                        "Manifest патченного APK не читается: " + document.errorCode());
+                        "Could not read patched APK manifest: " + document.errorCode());
             }
             dev.moduled.patcher.xml.XmlElement root = document.value().root;
             String packageId = root.stringAttribute("package");
             if (!plan.targetPackageId.equals(packageId)) {
                 return Result.fail("VERIFY_PACKAGE_ID",
-                        "package ID изменился: ожидался " + plan.targetPackageId
-                                + ", найден " + packageId);
+                        "package ID changed: expected " + plan.targetPackageId
+                                + ", found " + packageId);
             }
             dev.moduled.patcher.xml.XmlElement application = root.firstChild("application");
             if (application == null) {
-                return Result.fail("VERIFY_NO_APPLICATION", "В патченном manifest нет <application>");
+                return Result.fail("VERIFY_NO_APPLICATION", "Patched manifest has no <application>");
             }
             String appName = application.stringAttribute("name");
             if (!plan.entryPoint.runtimeClassName.equals(appName)) {
                 return Result.fail("VERIFY_ENTRY_POINT",
-                        "Точка запуска не установлена: android:name=" + appName);
+                        "Entry point not set: android:name=" + appName);
             }
             boolean recoveryDeclared = false;
             for (dev.moduled.patcher.xml.XmlElement activity
@@ -704,19 +733,19 @@ public final class PatcherEngine {
             }
             if (!recoveryDeclared) {
                 return Result.fail("VERIFY_RECOVERY_MISSING",
-                        "Экран восстановления safe mode не объявлен в manifest");
+                        "Safe mode recovery screen is not declared in the manifest");
             }
             // 3. Записи платформы присутствуют, исключённые ABI отсутствуют (PAT-05).
             for (String entry : plan.addedEntries) {
                 if (zip.getEntry(entry) == null) {
                     return Result.fail("VERIFY_ENTRY_MISSING",
-                            "Запись платформы не добавлена в APK: " + entry);
+                            "Platform entry not added to APK: " + entry);
                 }
             }
             for (String entry : plan.excludedEntries) {
                 if (zip.getEntry(entry) != null) {
                     return Result.fail("VERIFY_ABI_NOT_EXCLUDED",
-                            "Лишняя запись осталась в APK: " + entry);
+                            "Excluded entry remains in APK: " + entry);
                 }
             }
             // 4. Оригинальные launcher-компоненты и authorities сохранены (PAT-10).
@@ -731,7 +760,7 @@ public final class PatcherEngine {
             for (String expected : plan.analysis.providerAuthorities) {
                 if (!authorities.contains(expected)) {
                     return Result.fail("VERIFY_AUTHORITIES_LOST",
-                            "Authority пропала из патченного manifest: " + expected);
+                                "Authority missing from patched manifest: " + expected);
                 }
             }
             if (!plan.analysis.launcherActivities.isEmpty()) {
@@ -743,19 +772,25 @@ public final class PatcherEngine {
                         activities.add(name);
                     }
                 }
+                for (dev.moduled.patcher.xml.XmlElement alias : application.childrenNamed("activity-alias")) {
+                    String name = alias.stringAttribute("name");
+                    if (name != null) {
+                        activities.add(name);
+                    }
+                }
                 for (String launcher : plan.analysis.launcherActivities) {
                     if (!activities.contains(launcher)) {
                         return Result.fail("VERIFY_LAUNCHER_LOST",
-                                "Launcher-компонент пропал из патченного manifest: " + launcher);
+                                "Launcher component missing from patched manifest: " + launcher);
                     }
                 }
             }
         } catch (IOException e) {
-            return Result.fail("VERIFY_IO", "Проверка патченного APK не удалась: " + e.getMessage());
+            return Result.fail("VERIFY_IO", "Patched APK verification failed: " + e.getMessage());
         }
         if (signed.length() > Limits.MAX_APK_FILE_BYTES) {
             return Result.fail("VERIFY_TOO_LARGE",
-                    "Патченный APK больше допустимого размера: " + signed.length());
+                    "Patched APK exceeds the size limit: " + signed.length());
         }
         return Result.ok(null);
     }
@@ -835,7 +870,7 @@ public final class PatcherEngine {
             while (zipEntries.hasMoreElements()) {
                 ZipEntry entry = zipEntries.nextElement();
                 String name = entry.getName();
-                if (!entries.contains(name) || !name.matches("classes(?:[2-9][0-9]*|1)?\\.dex")) {
+                if (!entries.contains(name) || !name.matches("classes(?:[1-9][0-9]*)?\\.dex")) {
                     continue;
                 }
                 Result<Boolean> contains = ZipEntrySupport.containsAscii(zip, entry,
@@ -860,7 +895,7 @@ public final class PatcherEngine {
             return null;
         }
         String entry = (String) value;
-        return entry.matches("classes(?:[2-9][0-9]*|1)?\\.dex") ? entry : null;
+        return entry.matches("classes(?:[1-9][0-9]*)?\\.dex") ? entry : null;
     }
 
     /**
@@ -877,61 +912,61 @@ public final class PatcherEngine {
         Map<String, Object> values = metadata.value();
         if (!values.containsKey("originalApplication")) {
             return Result.fail("REPATCH_METADATA",
-                    "В assets/tmoduled/adapter.json отсутствует originalApplication");
+                    "assets/tmoduled/adapter.json has no originalApplication");
         }
         Object value = values.get("originalApplication");
         if (!(value instanceof String)) {
             return Result.fail("REPATCH_METADATA",
-                    "Поле originalApplication в adapter.json должно быть строкой");
+                    "originalApplication in adapter.json must be a string");
         }
         String name = (String) value;
         if (!isApplicationClassName(name)) {
             return Result.fail("REPATCH_METADATA",
-                    "Поле originalApplication в adapter.json содержит некорректное имя");
+                    "originalApplication in adapter.json contains an invalid name");
         }
         if (isRuntimeApplicationName(name)) {
             return Result.fail("REPATCH_METADATA",
-                    "originalApplication уже указывает на runtime; настоящий Application потерян");
+                    "originalApplication already points to the runtime; the original Application is lost");
         }
         return Result.ok(name);
     }
 
     private static Result<Map<String, Object>> readAdapterMetadata(File apk) {
         if (apk == null || !apk.isFile()) {
-            return Result.fail("REPATCH_METADATA", "APK недоступен для чтения adapter.json");
+            return Result.fail("REPATCH_METADATA", "APK unavailable for reading adapter.json");
         }
         try (ZipFile zip = new ZipFile(apk)) {
             ZipEntry adapter = zip.getEntry(RuntimePayload.ENTRY_ADAPTER);
             if (adapter == null) {
                 return Result.fail("REPATCH_METADATA",
-                        "В APK отсутствует assets/tmoduled/adapter.json");
+                        "APK has no assets/tmoduled/adapter.json");
             }
             Result<byte[]> bytes = ZipEntrySupport.read(zip, adapter, Limits.MAX_DESCRIPTOR_BYTES);
             if (!bytes.isOk()) {
                 return Result.fail("REPATCH_METADATA",
-                        "adapter.json не читается: " + bytes.errorMessage());
+                        "Could not read adapter.json: " + bytes.errorMessage());
             }
             Object parsed = JsonParser.parse(new String(bytes.value(),
                     java.nio.charset.StandardCharsets.UTF_8));
             if (!(parsed instanceof Map)) {
                 return Result.fail("REPATCH_METADATA",
-                        "Корень adapter.json должен быть JSON-объектом");
+                        "adapter.json root must be a JSON object");
             }
             Map<String, Object> values = new LinkedHashMap<>();
             for (Map.Entry<?, ?> entry : ((Map<?, ?>) parsed).entrySet()) {
                 if (!(entry.getKey() instanceof String)) {
                     return Result.fail("REPATCH_METADATA",
-                            "Ключ adapter.json имеет некорректный тип");
+                            "adapter.json key has an invalid type");
                 }
                 values.put((String) entry.getKey(), entry.getValue());
             }
             return Result.ok(values);
         } catch (IOException e) {
             return Result.fail("REPATCH_METADATA",
-                    "Не удалось открыть adapter.json: " + e.getMessage());
+                    "Could not open adapter.json: " + e.getMessage());
         } catch (RuntimeException e) {
             return Result.fail("REPATCH_METADATA",
-                    "adapter.json содержит некорректный JSON: " + e.getMessage());
+                    "adapter.json contains invalid JSON: " + e.getMessage());
         }
     }
 
@@ -965,31 +1000,31 @@ public final class PatcherEngine {
         try (ZipFile zip = new ZipFile(apk)) {
             ZipEntry entry = zip.getEntry("AndroidManifest.xml");
             if (entry == null) {
-                return Result.fail("APK_NO_MANIFEST", "В APK нет AndroidManifest.xml");
+                return Result.fail("APK_NO_MANIFEST", "APK has no AndroidManifest.xml");
             }
             return ZipEntrySupport.read(zip, entry, MAX_MANIFEST_BYTES);
         } catch (IOException e) {
-            return Result.fail("APK_UNREADABLE", "APK не читается: " + e.getMessage());
+            return Result.fail("APK_UNREADABLE", "Could not read APK: " + e.getMessage());
         }
     }
 
     private static Result<Void> verifyInputSnapshot(PatchPlan plan, File apk) {
         if (apk == null || !apk.isFile()) {
-            return Result.fail("APK_CHANGED", "Исходный APK недоступен: " + apk);
+            return Result.fail("APK_CHANGED", "Source APK unavailable: " + apk);
         }
         long currentSize = apk.length();
         if (currentSize != plan.analysis.sizeBytes) {
-            return Result.fail("APK_CHANGED", "Исходный APK изменился после анализа: размер был "
-                    + plan.analysis.sizeBytes + ", стал " + currentSize + " байт");
+                return Result.fail("APK_CHANGED", "Source APK changed after analysis: size was "
+                        + plan.analysis.sizeBytes + ", now " + currentSize + " bytes");
         }
         try (FileInputStream input = new FileInputStream(apk)) {
             String currentHash = Hashing.sha256Hex(input, Limits.MAX_APK_FILE_BYTES);
             if (!plan.analysis.sha256.equalsIgnoreCase(currentHash)) {
-                return Result.fail("APK_CHANGED", "Исходный APK изменился после анализа (SHA-256 не совпадает)");
+                return Result.fail("APK_CHANGED", "Source APK changed after analysis (SHA-256 mismatch)");
             }
             return Result.ok(null);
         } catch (IOException e) {
-            return Result.fail("APK_UNREADABLE", "Не удалось проверить целостность APK: " + e.getMessage());
+            return Result.fail("APK_UNREADABLE", "Could not verify APK integrity: " + e.getMessage());
         }
     }
 }

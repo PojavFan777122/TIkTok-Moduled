@@ -62,12 +62,12 @@ public final class SigningProfile {
 
     /** Текст для экрана патчера: режим и отпечаток, без секретов (§7.8). */
     public String toText() {
-        return "Режим подписи: " + (isProduction()
-                ? "production (отделённая подпись, " + adrReference + ')'
-                : "разработческий самоподписанный ключ (" + adrReference + ')')
-                + "\n  хранилище: " + keyStoreFile
-                + "\n  алиас: " + keyAlias
-                + "\n  отпечаток сертификата: " + certificateFingerprint
-                + "\n  схемы: " + signatureSchemeVersions;
+        return "Signing mode: " + (isProduction()
+                ? "production (separate signing, " + adrReference + ')'
+                : "development self-signed key (" + adrReference + ')')
+                + "\n  keystore: " + keyStoreFile
+                + "\n  alias: " + keyAlias
+                + "\n  certificate fingerprint: " + certificateFingerprint
+                + "\n  schemes: " + signatureSchemeVersions;
     }
 }

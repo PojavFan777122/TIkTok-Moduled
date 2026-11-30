@@ -21,7 +21,7 @@ public final class UnavailableHookBackend implements HookBackend {
     }
 
     public UnavailableHookBackend() {
-        this("Hook backend не встроен в этот runtime или не подтверждён для данной версии хоста.");
+        this("Hook backend is not bundled with this runtime or not verified for this host version.");
     }
 
     @Override

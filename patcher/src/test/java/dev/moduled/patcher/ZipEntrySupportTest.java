@@ -180,7 +180,7 @@ public class ZipEntrySupportTest {
                     failing, 1024);
             assertFalse(result.isOk());
             assertEquals("REPACK_FAILED", result.errorCode());
-            assertFalse(result.errorMessage().contains("не удалось прочитать"));
+            assertFalse(result.errorMessage().contains("Could not read"));
         }
     }
 

@@ -27,15 +27,14 @@ final class TestAxml {
 
     /** Имена android-атрибутов и их resource ID (порядок = порядок в resource map). */
     private static final String[][] ATTRIBUTE_RESOURCES = {
-            {"package", "0x0101021b"},
-            {"versionCode", "0x0101021c"},
-            {"versionName", "0x0101021d"},
+            {"package", "0"},
+            {"versionCode", "0x0101021b"},
+            {"versionName", "0x0101021c"},
             {"name", "0x01010003"},
             {"authorities", "0x01010018"},
             {"exported", "0x01010010"},
-            {"excludeFromRecents", "0x01010014"},
-            {"taskAffinity", "0x01010026"},
-            {"process", "0x01010011"},
+            {"excludeFromRecents", "0x01010017"},
+            {"taskAffinity", "0x01010012"},
             {"minSdkVersion", "0x0101020c"},
             {"targetSdkVersion", "0x01010270"},
     };
@@ -182,7 +181,7 @@ final class TestAxml {
             String attributeName = (String) attribute[0];
             Object value = attribute[1];
             int dataType = (Integer) attribute[2];
-            writeInt(chunk, intern(ANDROID_NS));
+            writeInt(chunk, "package".equals(attributeName) ? -1 : intern(ANDROID_NS));
             writeInt(chunk, intern(attributeName));
             if (dataType == 3) {
                 int valueIndex = intern(String.valueOf(value));

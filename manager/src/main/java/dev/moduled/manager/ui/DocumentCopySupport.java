@@ -19,7 +19,7 @@ final class DocumentCopySupport {
     static long copy(InputStream in, OutputStream out, long expectedSize, long maxBytes)
             throws IOException {
         if (maxBytes < 0 || expectedSize > maxBytes) {
-            throw new IOException("Файл больше допустимого размера " + maxBytes + " байт");
+            throw new IOException("File exceeds the limit of " + maxBytes + " bytes");
         }
         byte[] buffer = new byte[BUFFER_SIZE];
         long copied = 0;
@@ -29,22 +29,22 @@ final class DocumentCopySupport {
                 continue;
             }
             if (copied > maxBytes - read) {
-                throw new IOException("Файл превышает допустимый размер "
-                        + maxBytes + " байт");
+                throw new IOException("File exceeds the limit of "
+                        + maxBytes + " bytes");
             }
             copied += read;
             if (expectedSize >= 0 && copied > expectedSize) {
-                throw new IOException("Источник передал больше данных, чем сообщил: ожидалось "
-                        + expectedSize + ", получено не менее " + copied + " байт");
+                throw new IOException("Source sent more data than reported: expected "
+                        + expectedSize + ", received at least " + copied + " bytes");
             }
             out.write(buffer, 0, read);
         }
         if (copied == 0) {
-            throw new IOException("Выбранный файл пуст");
+            throw new IOException("The selected file is empty");
         }
         if (expectedSize >= 0 && copied != expectedSize) {
-            throw new IOException("Копирование файла завершилось раньше времени: ожидалось "
-                    + expectedSize + " байт, получено " + copied);
+            throw new IOException("File copy ended early: expected "
+                    + expectedSize + " bytes, received " + copied);
         }
         return copied;
     }

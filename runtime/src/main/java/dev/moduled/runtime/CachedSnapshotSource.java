@@ -37,17 +37,21 @@ public final class CachedSnapshotSource implements SnapshotSource {
     public Result<SnapshotData> load(boolean safeMode) {
         File active = ModulePaths.activeSnapshot(storageRoot.toPath()).toFile();
         if (!active.isFile()) {
+            Result<SnapshotData> previous = loadPrevious(safeMode);
+            if (previous.isOk()) return previous;
             log.log(RuntimeEvent.SNAPSHOT_UNAVAILABLE, null,
-                    "Локальный запасной снимок отсутствует");
+                    "No local fallback snapshot");
             return Result.fail("SNAPSHOT_NO_CACHE",
-                    "Менеджер недоступен и локальный снимок не найден");
+                    "Manager unavailable and no local snapshot found");
         }
         String json;
         try {
             json = new String(Files.readAllBytes(active.toPath()), StandardCharsets.UTF_8);
         } catch (IOException e) {
+            Result<SnapshotData> previous = loadPrevious(safeMode);
+            if (previous.isOk()) return previous;
             return Result.fail("SNAPSHOT_CACHE_UNREADABLE",
-                    "Запасной снимок не читается: " + e.getMessage());
+                    "Could not read fallback snapshot: " + e.getMessage());
         }
         Result<Snapshot> decoded = SnapshotCodec.decode(json);
         if (!decoded.isOk()) {
@@ -57,7 +61,7 @@ public final class CachedSnapshotSource implements SnapshotSource {
                 return previous;
             }
             return Result.fail(decoded.errorCode(),
-                    "Запасной снимок повреждён: " + decoded.errorMessage());
+                    "Fallback snapshot is damaged: " + decoded.errorMessage());
         }
         Snapshot snapshot = decoded.value();
         List<ResolvedModule> modules = new ArrayList<>();
@@ -68,15 +72,15 @@ public final class CachedSnapshotSource implements SnapshotSource {
                     modules.add(prepared.value());
                 } else {
                     log.log(RuntimeEvent.MODULE_ERROR, entry.id,
-                            "Модуль из запасного снимка не загружен: "
+                            "Module from fallback snapshot not loaded: "
                                     + prepared.errorCode() + " — " + prepared.errorMessage());
                 }
             }
         }
         long age = System.currentTimeMillis() - snapshot.createdWallMs;
         log.log(RuntimeEvent.SNAPSHOT_STALE, null,
-                "Использован запасной снимок поколения " + snapshot.generation
-                        + ", возраст " + age + " ms");
+                "Using fallback snapshot generation " + snapshot.generation
+                        + ", age " + age + " ms");
         return Result.ok(new SnapshotData(snapshot, modules, true, System.currentTimeMillis(),
                 "cache:" + active.getName(), safeMode));
     }
@@ -84,7 +88,7 @@ public final class CachedSnapshotSource implements SnapshotSource {
     private Result<SnapshotData> loadPrevious(boolean safeMode) {
         File previous = ModulePaths.previousSnapshot(storageRoot.toPath()).toFile();
         if (!previous.isFile()) {
-            return Result.fail("SNAPSHOT_NO_PREVIOUS", "Предыдущий снимок отсутствует");
+            return Result.fail("SNAPSHOT_NO_PREVIOUS", "No previous snapshot");
         }
         try {
             String json = new String(Files.readAllBytes(previous.toPath()), StandardCharsets.UTF_8);
@@ -93,9 +97,20 @@ public final class CachedSnapshotSource implements SnapshotSource {
                 return Result.fail(decoded.errorCode(), decoded.errorMessage());
             }
             log.log(RuntimeEvent.SNAPSHOT_STALE, null,
-                    "Активный снимок повреждён; использован предыдущий поколения "
+                        "Active snapshot is damaged; using previous generation "
                             + decoded.value().generation);
-            return Result.ok(new SnapshotData(decoded.value(), new ArrayList<>(), true,
+            List<ResolvedModule> modules = new ArrayList<>();
+            if (!safeMode) {
+                for (Snapshot.ModuleEntry entry : decoded.value().activeSortedById()) {
+                    Result<ResolvedModule> module = prepareFromDisk(entry, decoded.value().generation);
+                    if (module.isOk()) {
+                        modules.add(module.value());
+                    } else {
+                        log.log(RuntimeEvent.MODULE_ERROR, entry.id, module.errorMessage());
+                    }
+                }
+            }
+            return Result.ok(new SnapshotData(decoded.value(), modules, true,
                     System.currentTimeMillis(), "cache:previous", safeMode));
         } catch (IOException e) {
             return Result.fail("SNAPSHOT_CACHE_UNREADABLE", e.getMessage());
@@ -108,22 +123,25 @@ public final class CachedSnapshotSource implements SnapshotSource {
         Result<java.nio.file.Path> manifestPath =
                 ModulePaths.descriptorFile(storageRoot.toPath(), entry.id);
         if (!dexPath.isOk() || !configPath.isOk() || !manifestPath.isOk()) {
-            return Result.fail("PATH_BAD_ID", "Недопустимый ID модуля: " + entry.id);
+            return Result.fail("PATH_BAD_ID", "Invalid module ID: " + entry.id);
         }
         File dexFile = dexPath.value().toFile();
         if (!dexFile.isFile()) {
-            return Result.fail("DEX_MISSING", "DEX модуля " + entry.id + " отсутствует локально");
+            return Result.fail("DEX_MISSING", "DEX for module " + entry.id + " missing locally");
         }
         byte[] dexBytes;
         try {
             dexBytes = Files.readAllBytes(dexFile.toPath());
         } catch (IOException e) {
-            return Result.fail("DEX_UNREADABLE", "DEX не читается: " + e.getMessage());
+            return Result.fail("DEX_UNREADABLE", "Could not read DEX: " + e.getMessage());
         }
         String dexHash = Hashing.sha256Hex(dexBytes);
         if (!dexHash.equalsIgnoreCase(entry.dexSha256)) {
             return Result.fail("DEX_HASH_MISMATCH",
-                    "Хеш локального DEX " + entry.id + " не совпал со снимком");
+                    "Local DEX hash for " + entry.id + " does not match snapshot");
+        }
+        if (!dexFile.setWritable(false, false)) {
+            return Result.fail("DEX_NOT_READ_ONLY", "Cannot protect cached DEX: " + dexFile);
         }
         byte[] configBytes = new byte[0];
         File configFile = configPath.value().toFile();
@@ -132,13 +150,13 @@ public final class CachedSnapshotSource implements SnapshotSource {
                 configBytes = Files.readAllBytes(configFile.toPath());
             } catch (IOException e) {
                 return Result.fail("CONFIG_UNREADABLE",
-                        "Конфиг " + entry.id + " не читается: " + e.getMessage());
+                    "Could not read config for " + entry.id + ": " + e.getMessage());
             }
         }
         String configHash = Hashing.sha256Hex(configBytes);
         if (!configHash.equalsIgnoreCase(entry.configSha256)) {
             return Result.fail("CONFIG_HASH_MISMATCH",
-                    "Хеш локального конфига " + entry.id + " не совпал со снимком");
+                    "Local config hash for " + entry.id + " does not match snapshot");
         }
         Result<ModuleManifest> manifest;
         try {
@@ -149,9 +167,9 @@ public final class CachedSnapshotSource implements SnapshotSource {
         if (!manifest.isOk()) {
             return Result.fail(manifest.errorCode(), manifest.errorMessage());
         }
-        if (manifest.value().versionCode != entry.versionCode) {
+        if (!entry.id.equals(manifest.value().id) || manifest.value().versionCode != entry.versionCode) {
             return Result.fail("MODULE_VERSION_MISMATCH",
-                    "Локальная версия " + entry.id + " не соответствует снимку");
+                    "Local version of " + entry.id + " does not match snapshot");
         }
         return Result.ok(new ResolvedModule(manifest.value(), dexFile, entry.dexSha256,
                 configBytes, entry.configSha256, generation));

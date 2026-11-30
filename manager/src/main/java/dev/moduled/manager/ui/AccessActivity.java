@@ -89,9 +89,9 @@ public final class AccessActivity extends BaseScreenActivity {
                 Widgets.matchWidth(this, 4));
         content.addView(Widgets.body(this, getString(R.string.access_host_permissions_note)),
                 Widgets.matchWidth(this, 8));
-        content.addView(Widgets.mono(this,
+                content.addView(Widgets.mono(this,
                         "android.permission.INTERNET\n"
-                                + "dev.moduled.manager.permission.BRIDGE (signature)"),
+                                + "TModules bridge: patched package + platform marker verification"),
                 Widgets.matchWidth(this, 10));
         return card;
     }

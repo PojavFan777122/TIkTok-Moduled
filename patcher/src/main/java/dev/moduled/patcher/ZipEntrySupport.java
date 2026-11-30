@@ -161,7 +161,7 @@ final class ZipEntrySupport {
                 total += read;
                 if (total > limit) {
                     return Result.fail("APK_ENTRY_TOO_LARGE",
-                            "Запись " + entry.getName() + " больше " + limit + " байт");
+                            "Entry " + entry.getName() + " exceeds " + limit + " bytes");
                 }
                 Result<Void> withinBudget = budget == null
                         ? Result.ok(null) : budget.consume(read, entry);
@@ -212,8 +212,8 @@ final class ZipEntrySupport {
             long declared = entry.getSize();
             if (declared > MAX_TOLERANT_BUFFER) {
                 return Result.fail("APK_ENTRY_TOO_LARGE",
-                        "Запись " + entry.getName() + " слишком велика для совместимого чтения: "
-                                + declared + " байт");
+                        "Entry " + entry.getName() + " is too large for compatibility reading: "
+                                + declared + " bytes");
             }
             ByteArrayOutputStream buffer = new ByteArrayOutputStream(initialCapacity(entry));
             Result<Long> recovered = transferRecovered(zip, entry, buffer, limit, budget);
@@ -224,7 +224,7 @@ final class ZipEntrySupport {
                 out.write(buffer.toByteArray());
             } catch (IOException e) {
                 return Result.fail("REPACK_FAILED",
-                        "Не удалось записать запись " + entry.getName() + ": " + e.getMessage());
+                        "Could not write entry " + entry.getName() + ": " + e.getMessage());
             }
             return Result.ok(null);
         }
@@ -250,7 +250,7 @@ final class ZipEntrySupport {
 
     static Result<FileMetadata> metadata(File file, long limit) {
         if (file == null || !file.isFile()) {
-            return Result.fail("PAYLOAD_MISSING", "Файл полезной нагрузки отсутствует: " + file);
+            return Result.fail("PAYLOAD_MISSING", "Payload file missing: " + file);
         }
         try (InputStream in = new FileInputStream(file)) {
             CRC32 crc = new CRC32();
@@ -264,14 +264,14 @@ final class ZipEntrySupport {
                 total += read;
                 if (total > limit) {
                     return Result.fail("PAYLOAD_TOO_LARGE",
-                            "Полезная нагрузка больше " + limit + " байт: " + file);
+                            "Payload exceeds " + limit + " bytes: " + file);
                 }
                 crc.update(buffer, 0, read);
             }
             return Result.ok(new FileMetadata(total, crc.getValue()));
         } catch (IOException e) {
             return Result.fail("PAYLOAD_UNREADABLE",
-                    "Не удалось прочитать полезную нагрузку " + file + ": " + e.getMessage());
+                    "Could not read payload " + file + ": " + e.getMessage());
         }
     }
 
@@ -286,7 +286,7 @@ final class ZipEntrySupport {
                     read = in.read(buffer);
                 } catch (IOException e) {
                     return Result.fail("PAYLOAD_UNREADABLE",
-                            "Не удалось прочитать полезную нагрузку " + file + ": " + e.getMessage());
+                            "Could not read payload " + file + ": " + e.getMessage());
                 }
                 if (read == -1) {
                     break;
@@ -297,24 +297,24 @@ final class ZipEntrySupport {
                 total += read;
                 if (total > limit) {
                     return Result.fail("PAYLOAD_TOO_LARGE",
-                            "Полезная нагрузка больше " + limit + " байт: " + file);
+                            "Payload exceeds " + limit + " bytes: " + file);
                 }
                 crc.update(buffer, 0, read);
                 try {
                     out.write(buffer, 0, read);
                 } catch (IOException e) {
                     return Result.fail("REPACK_FAILED",
-                            "Не удалось записать полезную нагрузку " + file + ": " + e.getMessage());
+                            "Could not write payload " + file + ": " + e.getMessage());
                 }
             }
             if (total != expected.size || crc.getValue() != expected.crc) {
                 return Result.fail("PAYLOAD_CHANGED",
-                        "Полезная нагрузка изменилась во время упаковки: " + file);
+                        "Payload changed while packing: " + file);
             }
             return Result.ok(null);
         } catch (IOException e) {
             return Result.fail("PAYLOAD_UNREADABLE",
-                    "Не удалось прочитать полезную нагрузку " + file + ": " + e.getMessage());
+                    "Could not read payload " + file + ": " + e.getMessage());
         }
     }
 
@@ -384,7 +384,7 @@ final class ZipEntrySupport {
     private static Result<Void> checkDeclaredSize(ZipEntry entry, long limit) {
         if (entry.getSize() > limit) {
             return Result.fail("APK_ENTRY_TOO_LARGE",
-                    "Запись " + entry.getName() + " больше " + limit + " байт");
+                    "Entry " + entry.getName() + " exceeds " + limit + " bytes");
         }
         return Result.ok(null);
     }
@@ -415,12 +415,12 @@ final class ZipEntrySupport {
                 // недостоверны (типичная поломка «пересобранных» APK). Это не
                 // «слишком большая запись», а повод для совместимого чтения.
                 return Result.fail("APK_ENTRY_UNREADABLE",
-                        details(entry) + ": прочитано " + total
-                                + " байт, объявлено " + declaredSize);
+                        details(entry) + ": read " + total
+                                + " bytes, declared " + declaredSize);
             }
             if (total > limit) {
                 return Result.fail("APK_ENTRY_TOO_LARGE",
-                        "Запись " + entry.getName() + " больше " + limit + " байт");
+                        "Entry " + entry.getName() + " exceeds " + limit + " bytes");
             }
             Result<Void> withinBudget = budget == null
                     ? Result.ok(null) : budget.consume(read, entry);
@@ -432,7 +432,7 @@ final class ZipEntrySupport {
                 out.write(buffer, 0, read);
             } catch (IOException e) {
                 return Result.fail("REPACK_FAILED",
-                        "Не удалось записать запись " + entry.getName() + ": " + e.getMessage());
+                        "Could not write entry " + entry.getName() + ": " + e.getMessage());
             }
         }
         Result<Void> valid = validateEntry(entry, total, crc.getValue());
@@ -444,13 +444,13 @@ final class ZipEntrySupport {
     private static Result<Void> validateEntry(ZipEntry entry, long total, long crc) {
         if (entry.getSize() >= 0 && entry.getSize() != total) {
             return Result.fail("APK_ENTRY_UNREADABLE",
-                    details(entry) + ": объявлен размер " + entry.getSize()
-                            + ", фактически прочитано " + total);
+                    details(entry) + ": declared size " + entry.getSize()
+                            + ", actually read " + total);
         }
         if (entry.getCrc() >= 0 && entry.getCrc() != crc) {
             return Result.fail("APK_ENTRY_UNREADABLE",
-                    details(entry) + ": CRC не совпадает (ожидался 0x"
-                            + Long.toHexString(entry.getCrc()) + ", получен 0x"
+                    details(entry) + ": CRC mismatch (expected 0x"
+                            + Long.toHexString(entry.getCrc()) + ", received 0x"
                             + Long.toHexString(crc) + ')');
         }
         return Result.ok(null);
@@ -463,7 +463,7 @@ final class ZipEntrySupport {
 
     private static <T> Result<T> unsupported(ZipEntry entry) {
         return Result.fail("APK_UNSUPPORTED_COMPRESSION",
-                details(entry) + ": неподдерживаемый метод сжатия " + entry.getMethod());
+                details(entry) + ": unsupported compression method " + entry.getMethod());
     }
 
     private static <T> Result<T> unreadable(ZipEntry entry, IOException error) {
@@ -471,7 +471,7 @@ final class ZipEntrySupport {
     }
 
     private static String details(ZipEntry entry) {
-        return "Не удалось прочитать запись '" + entry.getName() + "' (method="
+        return "Could not read entry '" + entry.getName() + "' (method="
                 + entry.getMethod() + ", declaredSize=" + entry.getSize()
                 + ", compressedSize=" + entry.getCompressedSize() + ')';
     }
@@ -651,7 +651,7 @@ final class ZipEntrySupport {
         long declared = entry.getSize();
         if (declared > limit) {
             return Result.fail("APK_ENTRY_TOO_LARGE",
-                    "Запись " + entry.getName() + " больше " + limit + " байт");
+                    "Entry " + entry.getName() + " exceeds " + limit + " bytes");
         }
         CRC32 crc = new CRC32();
         byte[] buffer = new byte[BUFFER_SIZE];
@@ -676,7 +676,7 @@ final class ZipEntrySupport {
                 }
                 if (total > limit) {
                     return Result.fail("APK_ENTRY_TOO_LARGE",
-                            "Запись " + entry.getName() + " больше " + limit + " байт");
+                            "Entry " + entry.getName() + " exceeds " + limit + " bytes");
                 }
                 Result<Void> withinBudget = budget == null
                         ? Result.ok(null) : budget.consume(read, entry);
@@ -688,7 +688,7 @@ final class ZipEntrySupport {
                     out.write(buffer, 0, read);
                 } catch (IOException e) {
                     return Result.fail("REPACK_FAILED",
-                            "Не удалось записать запись " + entry.getName() + ": " + e.getMessage());
+                            "Could not write entry " + entry.getName() + ": " + e.getMessage());
                 }
             }
         } catch (IOException e) {
@@ -714,7 +714,7 @@ final class ZipEntrySupport {
         long declared = entry.getSize();
         if (declared > limit) {
             return Result.fail("APK_ENTRY_TOO_LARGE",
-                    "Запись " + entry.getName() + " больше " + limit + " байт");
+                    "Entry " + entry.getName() + " exceeds " + limit + " bytes");
         }
         CRC32 crc = new CRC32();
         byte[] buffer = new byte[BUFFER_SIZE];
@@ -745,7 +745,7 @@ final class ZipEntrySupport {
                     }
                     if (total > limit) {
                         return Result.fail("APK_ENTRY_TOO_LARGE",
-                                "Запись " + entry.getName() + " больше " + limit + " байт");
+                                "Entry " + entry.getName() + " exceeds " + limit + " bytes");
                     }
                     Result<Void> withinBudget = budget == null
                             ? Result.ok(null) : budget.consume(read, entry);
@@ -758,7 +758,7 @@ final class ZipEntrySupport {
                         out.write(buffer, 0, read);
                     } catch (IOException e) {
                         return Result.fail("REPACK_FAILED",
-                                "Не удалось записать запись " + entry.getName()
+                                "Could not write entry " + entry.getName()
                                         + ": " + e.getMessage());
                     }
                 }
@@ -785,12 +785,12 @@ final class ZipEntrySupport {
         // реального повреждения файла.
         long[] location = locate(new File(zip.getName()), entry.getName());
         String local = location == null
-                ? "локальный заголовок не найден"
-                : "локальный заголовок: сжато " + location[1] + " байт";
+                ? "local header not found"
+                : "local header: compressed size " + location[1] + " bytes";
         return Result.fail("APK_ENTRY_CORRUPT", details(entry)
-                + ": запись не читается ни по центральному каталогу, ни последовательным"
-                + " проходом — файл повреждён; " + local + ", каталог: сжато "
-                + entry.getCompressedSize() + " байт" + reason);
+                + ": entry cannot be read via the central directory or sequential"
+                + " scan; file is damaged; " + local + ", directory: compressed size "
+                + entry.getCompressedSize() + " bytes" + reason);
     }
 
     private static Result<byte[]> recoveredBytes(ZipFile zip, ZipEntry entry,
@@ -831,8 +831,8 @@ final class ZipEntrySupport {
         private Result<Void> consume(long bytes, ZipEntry entry) {
             if (bytes < 0 || consumed > limit - bytes) {
                 return Result.fail("APK_TOTAL_UNPACKED_TOO_LARGE",
-                        "Распакованный объём APK превышает " + limit
-                                + " байт (на записи " + entry.getName() + ')');
+                        "Uncompressed APK size exceeds " + limit
+                                + " bytes (at entry " + entry.getName() + ')');
             }
             consumed += bytes;
             return Result.ok(null);

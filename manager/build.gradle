@@ -1,6 +1,8 @@
 // manager: TModules — патчер, хранилище модулей, мост, редактор конфигов,
 // каталог, диагностика и управление состояниями (ТЗ §5.1, §11, §21.2).
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 android {
     namespace 'dev.moduled.manager'
@@ -10,14 +12,14 @@ android {
         applicationId 'dev.moduled.manager'
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName '0.1.0-alpha.4'
-        // Основной язык первой поставки — русский (§21.3).
-        resourceConfigurations += ['ru', 'en']
+        versionCode 5
+        versionName '0.1.0-alpha.5'
+        // English is the default UI language for every device locale.
+        resourceConfigurations += ['en']
     }
 
     buildFeatures {
-        viewBinding true
+        compose true
     }
 
     buildTypes {
@@ -36,6 +38,14 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
     }
 
     lint {
@@ -155,6 +165,8 @@ tasks.register('bundleRuntimeDex') {
             ] + dependencyJars.collect { it.absolutePath }
         println "D8_ARGS=" + d8Args
         javaexec {
+            maxHeapSize = '512m'
+            jvmArgs '-XX:MaxMetaspaceSize=256m', '-XX:ActiveProcessorCount=2'
             classpath = files(d8Jar)
             mainClass = 'com.android.tools.r8.D8'
             args = d8Args
@@ -200,5 +212,20 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel:2.8.6'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.6'
 
+    // Compose is the single UI toolkit for the manager application.  The BOM
+    // keeps Material 3, foundation and runtime on one compatible release line.
+    implementation platform('androidx.compose:compose-bom:2024.10.01')
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.6'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+
     testImplementation "junit:junit:$rootProject.ext.junitVersion"
+    testImplementation "org.robolectric:robolectric:$rootProject.ext.robolectricVersion"
 }

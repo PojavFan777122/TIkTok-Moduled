@@ -39,24 +39,24 @@ public final class ApkAnalyzer {
 
     public static Result<ApkAnalysis> analyze(File apk) {
         if (apk == null || !apk.isFile()) {
-            return Result.fail("APK_MISSING", "Файл APK недоступен: " + apk);
+            return Result.fail("APK_MISSING", "APK file unavailable: " + apk);
         }
         long size = apk.length();
         if (size > Limits.MAX_APK_FILE_BYTES) {
             return Result.fail("APK_TOO_LARGE",
-                    "APK больше допустимого для анализа размера: " + size + " байт");
+                        "APK exceeds the analysis size limit: " + size + " bytes");
         }
         ApkAnalysis.Builder builder = ApkAnalysis.builder(apk).sizeBytes(size);
         try (java.io.FileInputStream input = new java.io.FileInputStream(apk)) {
             builder.sha256(Hashing.sha256Hex(input, Limits.MAX_APK_FILE_BYTES));
         } catch (IOException e) {
-            return Result.fail("APK_UNREADABLE", "Не удалось прочитать APK: " + e.getMessage());
+            return Result.fail("APK_UNREADABLE", "Could not read APK: " + e.getMessage());
         }
 
         List<String> entryNames = new ArrayList<>();
         try (ZipFile zip = new ZipFile(apk)) {
             if (zip.size() > ZipEntrySupport.MAX_APK_ENTRIES) {
-                return Result.fail("APK_TOO_MANY_ENTRIES", "В APK слишком много записей: " + zip.size());
+                return Result.fail("APK_TOO_MANY_ENTRIES", "Too many APK entries: " + zip.size());
             }
             Set<String> seen = new HashSet<>();
             long nameChars = 0;
@@ -66,15 +66,15 @@ public final class ApkAnalyzer {
                 ZipEntry entry = headers.nextElement();
                 nameChars += entry.getName().length();
                 if (nameChars > ZipEntrySupport.MAX_ENTRY_NAME_CHARS) {
-                    return Result.fail("APK_ENTRY_NAMES_TOO_LARGE", "Имена записей APK слишком велики");
+                    return Result.fail("APK_ENTRY_NAMES_TOO_LARGE", "APK entry names are too large");
                 }
                 if (!seen.add(entry.getName())) {
-                    return Result.fail("APK_DUPLICATE_ENTRY", "Повторяющаяся запись: " + entry.getName());
+                    return Result.fail("APK_DUPLICATE_ENTRY", "Duplicate entry: " + entry.getName());
                 }
                 long entrySize = entry.getSize();
                 if (entrySize < 0 || entrySize > ZipEntrySupport.MAX_APK_UNPACKED_BYTES - declaredTotal) {
                     return Result.fail("APK_TOTAL_UNPACKED_TOO_LARGE",
-                            "Распакованный объём APK слишком велик (запись " + entry.getName() + ')');
+                            "Uncompressed APK size is too large (entry " + entry.getName() + ')');
                 }
                 declaredTotal += entrySize;
             }
@@ -90,7 +90,7 @@ public final class ApkAnalyzer {
                 }
                 if (!ZipEntrySupport.supported(entry)) {
                     return Result.fail("APK_UNSUPPORTED_COMPRESSION",
-                            "Запись " + name + " сжата неподдерживаемым методом "
+                            "Entry " + name + " uses an unsupported compression method "
                                     + entry.getMethod());
                 }
                 classifyEntry(name, entry.getSize(), builder);
@@ -103,7 +103,7 @@ public final class ApkAnalyzer {
                     Result<XmlDocument> manifest = BinaryXmlReader.parse(manifestBytes.value());
                     if (!manifest.isOk()) {
                         return Result.fail("APK_MANIFEST_UNREADABLE",
-                                "AndroidManifest.xml не читается: " + manifest.errorCode()
+                                "Could not read AndroidManifest.xml: " + manifest.errorCode()
                                         + " — " + manifest.errorMessage());
                     }
                     Result<Void> parsed = readManifest(manifest.value(), builder);
@@ -117,12 +117,12 @@ public final class ApkAnalyzer {
                 // подписи — повреждённая запись всё равно не попадёт в результат.
             }
         } catch (IOException | RuntimeException e) {
-            return Result.fail("APK_NOT_A_ZIP", "Файл не является корректным APK/ZIP: " + e.getMessage());
+            return Result.fail("APK_NOT_A_ZIP", "Not a valid APK/ZIP file: " + e.getMessage());
         }
 
         if (builder.build().packageId.isEmpty()) {
             return Result.fail("APK_NO_MANIFEST",
-                    "В APK нет читаемого AndroidManifest.xml с package ID");
+                    "APK has no readable AndroidManifest.xml with a package ID");
         }
         if (entryNames.contains(MARKER_ADAPTER_ASSET)) {
             builder.addMarker(MARKER_ADAPTER_ASSET);
@@ -165,11 +165,11 @@ public final class ApkAnalyzer {
         XmlElement root = document.root;
         if (!"manifest".equals(root.name)) {
             return Result.fail("APK_MANIFEST_ROOT",
-                    "Корневой элемент manifest ожидается, найден: " + root.name);
+                    "Expected a manifest root element; found: " + root.name);
         }
         String packageId = root.stringAttribute("package");
         if (packageId == null || packageId.isEmpty()) {
-            return Result.fail("APK_NO_PACKAGE", "В manifest нет атрибута package");
+            return Result.fail("APK_NO_PACKAGE", "Manifest has no package attribute");
         }
         builder.packageId(packageId);
         builder.versionName(root.stringAttribute("versionName"));
@@ -220,7 +220,9 @@ public final class ApkAnalyzer {
                     builder.addMarker(providerName);
                 }
             }
-            for (XmlElement activity : application.childrenNamed("activity")) {
+            List<XmlElement> activities = new ArrayList<>(application.childrenNamed("activity"));
+            activities.addAll(application.childrenNamed("activity-alias"));
+            for (XmlElement activity : activities) {
                 String activityName = activity.stringAttribute("name");
                 if (activityName != null) {
                     builder.addActivityName(activityName);
@@ -231,11 +233,19 @@ public final class ApkAnalyzer {
                 // Launcher-компонент фиксируется отдельно: его нельзя ломать (PAT-10),
                 // но маркером предыдущего патча он не является.
                 for (XmlElement filter : activity.childrenNamed("intent-filter")) {
+                    boolean main = false;
+                    boolean launcher = false;
                     for (XmlElement action : filter.childrenNamed("action")) {
                         if ("android.intent.action.MAIN".equals(action.stringAttribute("name"))) {
-                            builder.addLauncherActivity(activity.stringAttribute("name"));
+                            main = true;
                         }
                     }
+                    for (XmlElement category : filter.childrenNamed("category")) {
+                        if ("android.intent.category.LAUNCHER".equals(category.stringAttribute("name"))) {
+                            launcher = true;
+                        }
+                    }
+                    if (main && launcher) builder.addLauncherActivity(activityName);
                 }
             }
         }

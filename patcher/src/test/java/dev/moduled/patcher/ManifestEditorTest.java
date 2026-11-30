@@ -9,6 +9,8 @@ import dev.moduled.core.Result;
 import dev.moduled.patcher.xml.BinaryXmlReader;
 import dev.moduled.patcher.xml.XmlDocument;
 import dev.moduled.patcher.xml.XmlElement;
+import dev.moduled.patcher.xml.XmlValue;
+import dev.moduled.patcher.xml.BinaryXmlWriter;
 import org.junit.Test;
 
 /**
@@ -112,6 +114,44 @@ public class ManifestEditorTest {
             }
         }
         assertEquals(1, recoveryCount);
+    }
+
+    @Test
+    public void preservesHostApplicationAndAddsTypedRestartComponentsAndManagerVisibility() {
+        String host = "com.example.host.HostApplication";
+        assertEquals("Fixture must require adding a new Android attribute ID", -1,
+                BinaryXmlWriter.read(baseManifest()).value().attributeStringIndex(0x01010011));
+        Result<ManifestEditor.EditResult> edit = ManifestEditor.apply(baseManifest(),
+                host, ManifestEditor.SAFE_MODE_ACTIVITY);
+        assertTrue(edit.errorMessage(), edit.isOk());
+        XmlElement root = BinaryXmlReader.parse(edit.value().manifestBytes).value().root;
+        assertEquals(host, root.firstChild("application").stringAttribute("name"));
+        assertEquals("dev.moduled.manager", root.firstChild("queries")
+                .firstChild("package").stringAttribute("name"));
+        int components = 0;
+        for (XmlElement activity : root.firstChild("application").childrenNamed("activity")) {
+            String name = activity.stringAttribute("name");
+            if (ManifestEditor.RESTART_ACTIVITY.equals(name)) {
+                components++;
+                assertEquals("true", activity.stringAttribute("exported"));
+            } else if (ManifestEditor.RESTART_TRAMPOLINE.equals(name)) {
+                components++;
+                assertEquals("false", activity.stringAttribute("exported"));
+                assertEquals(":tmoduled_restart", activity.stringAttribute("process"));
+                assertEquals(PACKAGE + ".tmoduled.restart", activity.stringAttribute("taskAffinity"));
+            } else continue;
+            assertEquals(XmlValue.TYPE_INT_BOOLEAN, activity.attributes.get("exported").type);
+            assertEquals(XmlValue.TYPE_INT_BOOLEAN, activity.attributes.get("excludeFromRecents").type);
+        }
+        assertEquals(2, components);
+        BinaryXmlWriter writer = BinaryXmlWriter.read(edit.value().manifestBytes).value();
+        assertTrue(writer.attributeStringIndex(BinaryXmlWriter.RES_ANDROID_PROCESS) >= 0);
+        assertTrue(writer.attributeStringIndex(BinaryXmlWriter.RES_ANDROID_EXCLUDE_FROM_RECENTS) >= 0);
+        // Values from android.R.attr, independently of the writer's constants.
+        assertEquals("taskAffinity", writer.stringAt(writer.attributeStringIndex(0x01010012)));
+        assertEquals("excludeFromRecents", writer.stringAt(writer.attributeStringIndex(0x01010017)));
+        assertTrue(ManifestEditor.apply(edit.value().manifestBytes, host,
+                ManifestEditor.SAFE_MODE_ACTIVITY).value().changes.isEmpty());
     }
 
     @Test

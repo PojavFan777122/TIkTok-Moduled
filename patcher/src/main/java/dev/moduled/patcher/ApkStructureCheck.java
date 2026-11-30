@@ -56,9 +56,9 @@ public final class ApkStructureCheck {
         }
         Report report = new Report();
         List<ZipRewriter.EntryLayout> layouts = inspected.value();
-        report.checks.add("Записей в APK: " + layouts.size());
+        report.checks.add("APK entries: " + layouts.size());
         if (layouts.isEmpty()) {
-            report.problems.add("APK не содержит записей");
+            report.problems.add("APK has no entries");
             return Result.ok(report);
         }
 
@@ -72,10 +72,10 @@ public final class ApkStructureCheck {
         for (ZipRewriter.EntryLayout layout : layouts) {
             String name = layout.name;
             if (!names.add(name)) {
-                report.problems.add("Дубликат записи в APK: " + name);
+                report.problems.add("Duplicate APK entry: " + name);
             }
             if (name.startsWith("/") || name.contains("../") || name.indexOf('\\') >= 0) {
-                report.problems.add("Недопустимое имя записи: " + name);
+                report.problems.add("Invalid entry name: " + name);
             }
             if ("AndroidManifest.xml".equals(name)) {
                 manifest = layout;
@@ -92,54 +92,54 @@ public final class ApkStructureCheck {
                 } else {
                     compressedNativeLibraries++;
                 }
-            } else if (lower.matches("classes(?:[2-9][0-9]*|1)?\\.dex")) {
+            } else if (lower.matches("classes(?:[1-9][0-9]*)?\\.dex")) {
                 dexEntries++;
             }
         }
 
         if (manifest == null) {
-            report.problems.add("В APK нет AndroidManifest.xml — установщик не сможет разобрать пакет");
+            report.problems.add("APK has no AndroidManifest.xml; the installer cannot parse the package");
         }
         if (arsc == null) {
-            report.problems.add("В APK нет resources.arsc");
+            report.problems.add("APK has no resources.arsc");
         } else {
             if (arsc.isStored()) {
                 if (arsc.dataOffset % ARSC_ALIGNMENT != 0) {
-                    report.problems.add("resources.arsc не выровнен на " + ARSC_ALIGNMENT
-                            + " байта (смещение данных " + arsc.dataOffset + ')');
+                    report.problems.add("resources.arsc is not aligned to " + ARSC_ALIGNMENT
+                            + " bytes (data offset " + arsc.dataOffset + ')');
                 } else {
                     report.checks.add("resources.arsc: " + arsc.uncompressedSize
-                            + " байт, несжат, выровнен на " + ARSC_ALIGNMENT);
+                            + " bytes, uncompressed, aligned to " + ARSC_ALIGNMENT);
                 }
             } else if (targetSdk >= 30) {
-                report.problems.add("resources.arsc сжат, а targetSdk=" + targetSdk
-                        + ": Android 11+ отклоняет такой APK");
+                report.problems.add("resources.arsc is compressed and targetSdk=" + targetSdk
+                        + ": Android 11+ rejects this APK");
             } else {
                 report.checks.add("resources.arsc: " + arsc.uncompressedSize
-                        + " байт, сжат (допустимо для targetSdk=" + targetSdk + ')');
+                        + " bytes, compressed (allowed for targetSdk=" + targetSdk + ')');
             }
         }
 
         if (nativeLibraries == 0) {
-            report.checks.add("Native-библиотек в APK нет");
+            report.checks.add("APK has no native libraries");
         } else {
-            report.checks.add("Native-библиотек: " + nativeLibraries
-                    + ", из них сжатых: " + compressedNativeLibraries
-                    + ", без выравнивания " + NATIVE_PAGE_ALIGNMENT + ": "
+            report.checks.add("Native libraries: " + nativeLibraries
+                    + ", compressed: " + compressedNativeLibraries
+                    + ", not aligned to " + NATIVE_PAGE_ALIGNMENT + ": "
                     + misalignedNativeLibraries);
             if (misalignedNativeLibraries > 0) {
                 report.problems.add(misalignedNativeLibraries
-                        + " native-библиотек не выровнены на " + NATIVE_PAGE_ALIGNMENT
-                        + " байт: на Android 15+ и при extractNativeLibs=false такой APK"
-                        + " не устанавливается");
+                        + " native libraries are not aligned to " + NATIVE_PAGE_ALIGNMENT
+                        + " bytes: on Android 15+ with extractNativeLibs=false this APK"
+                        + " cannot be installed");
             }
         }
         if (dexEntries == 0) {
-            report.problems.add("В APK нет classes.dex");
+            report.problems.add("APK has no classes.dex");
         } else {
-            report.checks.add("DEX-файлов: " + dexEntries);
+            report.checks.add("DEX files: " + dexEntries);
         }
-        report.checks.add("Размер APK: " + apk.length() + " байт");
+        report.checks.add("APK size: " + apk.length() + " bytes");
         return Result.ok(report);
     }
 }

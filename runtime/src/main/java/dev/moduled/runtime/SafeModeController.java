@@ -86,9 +86,8 @@ public final class SafeModeController {
         if (active) {
             log.log(RuntimeEvent.SAFE_MODE_ACTIVE, null,
                     policy.isCorrupted()
-                            ? "Safe mode: состояние защиты повреждено, применён консервативный режим"
-                            : "Safe mode: " + policy.recentCrashCount()
-                                    + " подтверждённых сбоя за последние 10 минут");
+                            ? "Safe mode: safety state is damaged; conservative mode applied"
+                            : "Safe mode: two consecutive crashed launches; modules blocked until reset");
         }
         return active;
     }
@@ -98,7 +97,7 @@ public final class SafeModeController {
                 eventKey, CrashPolicy.EventType.CRASH,
                 new AndroidClock().monotonicMs(), new AndroidClock().wallMs()));
         log.log(RuntimeEvent.CRASH_REPORTED, null,
-                "Crash event " + eventKey + (counted ? " учтён" : " не учтён (дубликат или не краш)"));
+                "Crash event " + eventKey + (counted ? " recorded" : " not recorded (duplicate or not a crash)"));
     }
 
     public void recordEvent(CrashPolicy.Event event) {
@@ -108,7 +107,7 @@ public final class SafeModeController {
     /** Явный сброс защёлки (CR-07): вызывается менеджером после подтверждения пользователя. */
     public void reset(String requestedBy) {
         policy.reset();
-        log.log(RuntimeEvent.SAFE_MODE_RESET, null, "Safe mode сброшен: " + requestedBy);
+        log.log(RuntimeEvent.SAFE_MODE_RESET, null, "Safe mode reset: " + requestedBy);
     }
 
     public int recentCrashCount() {

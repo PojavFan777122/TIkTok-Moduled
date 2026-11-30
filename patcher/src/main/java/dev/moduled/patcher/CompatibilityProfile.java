@@ -52,15 +52,15 @@ public final class CompatibilityProfile {
     public List<String> mismatchReasons(ApkAnalysis analysis) {
         List<String> problems = new ArrayList<>();
         if (!packageId.equals(analysis.packageId)) {
-            problems.add("package ID: ожидается " + packageId + ", найден " + analysis.packageId);
+            problems.add("package ID: expected " + packageId + ", found " + analysis.packageId);
         }
         if (!versionCodes.isEmpty() && !versionCodes.contains(analysis.versionCode)) {
-            problems.add("versionCode: ожидается один из " + versionCodes
-                    + ", найден " + analysis.versionCode);
+            problems.add("versionCode: expected one of " + versionCodes
+                    + ", found " + analysis.versionCode);
         }
         if (versionName != null && !versionName.isEmpty()
                 && !versionName.equals(analysis.versionName)) {
-            problems.add("versionName: ожидается " + versionName + ", найден " + analysis.versionName);
+            problems.add("versionName: expected " + versionName + ", found " + analysis.versionName);
         }
         if (!supportedAbis.isEmpty()) {
             Set<String> wanted = new LinkedHashSet<>();
@@ -68,15 +68,15 @@ public final class CompatibilityProfile {
                 wanted.add(AbiSupport.name(abi));
             }
             if (!analysis.abis.contains(abiName)) {
-                problems.add("ABI: профиль требует " + abiName + ", в APK найдены " + analysis.abis);
+                problems.add("ABI: profile requires " + abiName + ", APK contains " + analysis.abis);
             }
             if (!Collections.disjoint(wanted, analysis.abis) && !analysis.abis.contains(abiName)) {
-                problems.add("ABI: выбранный ABI " + abiName + " отсутствует в APK ("
+                problems.add("ABI: selected ABI " + abiName + " is missing from APK ("
                         + wanted + ')');
             }
         }
         if (baseApkOnly && analysis.looksLikeSplit) {
-            problems.add("профиль поддерживает только базовый APK, вход похож на split"
+            problems.add("profile supports only a base APK; input looks like a split"
                     + (analysis.splitName != null ? " (" + analysis.splitName + ')' : ""));
         }
         return problems;
@@ -85,14 +85,14 @@ public final class CompatibilityProfile {
     /** Текстовое представление для экрана патчера и отчёта. */
     public String toText() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Профиль: ").append(id).append(" (schema ").append(SCHEMA_VERSION).append(")\n");
+        sb.append("Profile: ").append(id).append(" (schema ").append(SCHEMA_VERSION).append(")\n");
         sb.append("  package: ").append(packageId).append('\n');
         sb.append("  versionName: ").append(versionName).append('\n');
         sb.append("  versionCodes: ").append(versionCodes).append('\n');
-        sb.append("  ABI: ").append(abiName).append(" из ").append(supportedAbis).append('\n');
-        sb.append("  только базовый APK: ").append(baseApkOnly ? "да" : "нет").append('\n');
+        sb.append("  ABI: ").append(abiName).append(" of ").append(supportedAbis).append('\n');
+        sb.append("  base APK only: ").append(baseApkOnly ? "yes" : "no").append('\n');
         for (String note : notes) {
-            sb.append("  примечание: ").append(note).append('\n');
+            sb.append("  note: ").append(note).append('\n');
         }
         return sb.toString();
     }

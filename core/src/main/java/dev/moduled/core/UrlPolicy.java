@@ -62,12 +62,12 @@ public final class UrlPolicy {
         }
         if (url.regionMatches(true, 0, "http://", 0, 7)) {
             return Result.fail("URL_NOT_HTTPS",
-                    "HTTP запрещён: источник модулей обязан быть HTTPS (нет downgrade)");
+                    "HTTP is not allowed: module sources must use HTTPS (no downgrade)");
         }
         if (!isAllowedHttps(url)) {
             return Result.fail("URL_NOT_ALLOWED",
-                    "URL не соответствует политике: требуется HTTPS без учётных данных, "
-                            + "не локальный адрес: " + url);
+                    "URL violates policy: HTTPS without credentials and a non-local address required: "
+                            + url);
         }
         return Result.ok(null);
     }

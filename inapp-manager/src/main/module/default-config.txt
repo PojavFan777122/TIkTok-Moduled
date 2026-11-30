@@ -1,0 +1,3 @@
+# In-app manager factory config.
+# This module has no configurable options yet.
+# Bridge access and snapshot state are managed by TModules.

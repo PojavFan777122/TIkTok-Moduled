@@ -123,7 +123,7 @@ public final class ZipRewriter {
     /** Читает центральный каталог и локальные заголовки без распаковки данных. */
     public static Result<List<EntryLayout>> inspect(File apk) {
         if (apk == null || !apk.isFile()) {
-            return Result.fail("REPACK_FAILED", "APK не найден: " + apk);
+            return Result.fail("REPACK_FAILED", "APK not found: " + apk);
         }
         try (RandomAccessFile input = new RandomAccessFile(apk, "r")) {
             long length = input.length();
@@ -133,7 +133,7 @@ public final class ZipRewriter {
             int count = readShort(input, eocd + 10) & 0xffff;
             if (centralOffset <= 0 || centralOffset + centralSize > length) {
                 return Result.fail("REPACK_FAILED",
-                        "Центральный каталог APK выходит за границы файла");
+                        "APK central directory extends beyond the file");
             }
             List<Record> records = readCentralDirectory(input, centralOffset, centralSize, count);
             List<EntryLayout> layouts = new ArrayList<>(records.size());
@@ -145,7 +145,7 @@ public final class ZipRewriter {
             return Result.ok(layouts);
         } catch (IOException e) {
             return Result.fail("REPACK_FAILED",
-                    "Чтение структуры APK не удалось: " + e.getMessage());
+                    "Could not read APK structure: " + e.getMessage());
         }
     }
 
@@ -175,15 +175,15 @@ public final class ZipRewriter {
             int count = readShort(input, eocd + 10) & 0xffff;
             if (centralOffset == 0xffffffffL || centralSize == 0xffffffffL || count == 0xffff) {
                 return Result.fail("REPACK_FAILED",
-                        "APK собран в формате ZIP64 — такой файл патчер не поддерживает");
+                        "APK uses ZIP64; this format is not supported by the patcher");
             }
             if (centralOffset <= 0 || centralOffset + centralSize > length) {
                 return Result.fail("REPACK_FAILED",
-                        "Центральный каталог APK выходит за границы файла");
+                        "APK central directory extends beyond the file");
             }
             List<Record> records = readCentralDirectory(input, centralOffset, centralSize, count);
             if (records.isEmpty()) {
-                return Result.fail("REPACK_FAILED", "В APK нет записей");
+                return Result.fail("REPACK_FAILED", "APK has no entries");
             }
             List<Record> fileOrder = new ArrayList<>(records);
             fileOrder.sort(Comparator.comparingLong((Record record) -> record.localOffset));
@@ -236,7 +236,7 @@ public final class ZipRewriter {
             return Result.ok(null);
         } catch (IOException e) {
             return Result.fail("REPACK_FAILED",
-                    "Пересборка APK не удалась: " + e.getClass().getSimpleName()
+                    "APK repack failed: " + e.getClass().getSimpleName()
                             + (e.getMessage() == null ? "" : ": " + e.getMessage()));
         }
     }
@@ -295,7 +295,7 @@ public final class ZipRewriter {
             int chunk = (int) Math.min(buffer.length, remaining);
             int read = input.read(buffer, 0, chunk);
             if (read <= 0) {
-                throw new IOException("Неожиданный конец файла в записи " + record.name());
+                    throw new IOException("Unexpected end of file in entry " + record.name());
             }
             out.write(buffer, 0, read);
             remaining -= read;
@@ -331,11 +331,11 @@ public final class ZipRewriter {
     private static Written writeStreamed(CountingOutputStream out, ZipFile zip, Record record)
             throws IOException {
         if (record.encrypted()) {
-            throw new IOException("Запись " + record.name() + " зашифрована — патч невозможен");
+            throw new IOException("Entry " + record.name() + " is encrypted; patching is impossible");
         }
         ZipEntry entry = zip.getEntry(record.name());
         if (entry == null) {
-            throw new IOException("Запись " + record.name() + " отсутствует в каталоге APK");
+            throw new IOException("Entry " + record.name() + " is missing from the APK directory");
         }
         Written written = baseRecord(record);
         written.method = ZipEntry.DEFLATED;
@@ -363,7 +363,7 @@ public final class ZipRewriter {
             deflater.end();
         }
         if (!copied.isOk()) {
-            throw new IOException("Запись " + record.name() + " не читается: "
+                throw new IOException("Could not read entry " + record.name() + ": "
                     + copied.errorCode());
         }
         written.crc = sink.crc();
@@ -376,7 +376,7 @@ public final class ZipRewriter {
     private static Written writeAddition(CountingOutputStream out, NewEntry addition)
             throws IOException {
         if (addition == null || addition.name == null) {
-            throw new IOException("Некорректная добавляемая запись");
+            throw new IOException("Invalid added entry");
         }
         Written written = new Written();
         written.versionMadeBy = 20;
@@ -654,7 +654,7 @@ public final class ZipRewriter {
     private static long findEndOfCentralDirectory(RandomAccessFile input, long length)
             throws IOException {
         if (length < EOCD_MIN_SIZE) {
-            throw new IOException("Файл слишком мал для ZIP-архива");
+            throw new IOException("File is too small to be a ZIP archive");
         }
         long start = Math.max(0, length - EOCD_SCAN);
         byte[] buffer = new byte[(int) (length - start)];
@@ -665,7 +665,7 @@ public final class ZipRewriter {
                 return start + i;
             }
         }
-        throw new IOException("Не найден конец центрального каталога: файл повреждён");
+        throw new IOException("End of central directory not found: file is damaged");
     }
 
     private static List<Record> readCentralDirectory(RandomAccessFile input, long offset,

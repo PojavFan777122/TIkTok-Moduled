@@ -1,0 +1,2 @@
+# No configuration. Enable the module to force the profile banner flags on.
+# Disable the module and restart TikTok to restore its original answers.

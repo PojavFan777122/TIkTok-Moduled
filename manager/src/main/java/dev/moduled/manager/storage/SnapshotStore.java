@@ -60,23 +60,23 @@ public final class SnapshotStore {
     /** Публикует снимок как новое поколение. */
     public Result<Long> publish(Snapshot snapshot) {
         if (snapshot == null) {
-            return Result.fail("SNAPSHOT_NULL", "Снимок не указан");
+            return Result.fail("SNAPSHOT_NULL", "No snapshot specified");
         }
         if (snapshot.generation <= currentGeneration()) {
             return Result.fail("SNAPSHOT_GENERATION_NOT_NEWER",
-                    "Поколение " + snapshot.generation + " не новее текущего "
+                    "Generation " + snapshot.generation + " is not newer than the current generation "
                             + currentGeneration());
         }
         String json = SnapshotCodec.encode(snapshot);
         Result<Snapshot> verified = SnapshotCodec.decode(json);
         if (!verified.isOk()) {
             return Result.fail(verified.errorCode(),
-                    "Снимок не прошёл проверку перед публикацией: " + verified.errorMessage());
+                    "Snapshot failed verification before publishing: " + verified.errorMessage());
         }
         for (Snapshot.ModuleEntry entry : snapshot.modules) {
             if (!Hashing.isSha256Hex(entry.dexSha256) || !Hashing.isSha256Hex(entry.configSha256)) {
                 return Result.fail("SNAPSHOT_BAD_HASH",
-                        "Снимок содержит невалидный хеш для модуля " + entry.id);
+                        "Snapshot contains an invalid hash for module " + entry.id);
             }
         }
         Path candidate = ModulePaths.candidateSnapshot(root);
@@ -86,7 +86,7 @@ public final class SnapshotStore {
             Files.createDirectories(candidate.getParent());
         } catch (IOException e) {
             return Result.fail("SNAPSHOT_DIR_FAILED",
-                    "Не удалось создать каталог снимков: " + e.getMessage());
+                    "Could not create snapshot directory: " + e.getMessage());
         }
         Result<Void> written = AtomicFile.write(candidate, json.getBytes(StandardCharsets.UTF_8));
         if (!written.isOk()) {
@@ -95,7 +95,7 @@ public final class SnapshotStore {
         Result<Snapshot> candidateCheck = read(candidate);
         if (!candidateCheck.isOk() || candidateCheck.value().generation != snapshot.generation) {
             return Result.fail("SNAPSHOT_CANDIDATE_INVALID",
-                    "Кандидат не читается после записи: " + candidateCheck.errorCode());
+                    "Could not read the candidate after writing: " + candidateCheck.errorCode());
         }
         try {
             if (Files.isRegularFile(active)) {
@@ -112,7 +112,7 @@ public final class SnapshotStore {
                 // Активный снимок останется отсутствующим: runtime честно сообщит об этом.
             }
             return Result.fail("SNAPSHOT_PUBLISH_FAILED",
-                    "Публикация снимка не удалась: " + e.getMessage());
+                    "Snapshot publication failed: " + e.getMessage());
         }
         return Result.ok(snapshot.generation);
     }
@@ -134,7 +134,7 @@ public final class SnapshotStore {
             }
             if (record.dexSha256.isEmpty()) {
                 return Result.fail("SNAPSHOT_MODULE_INCOMPLETE",
-                        "Модуль " + record.id() + " без DEX не может попасть в снимок");
+                        "Module " + record.id() + " cannot be included in a snapshot without DEX");
             }
             entries.add(new Snapshot.ModuleEntry(record.id(), record.manifest.versionCode,
                     record.dexSha256, record.configSha256, true));
@@ -145,13 +145,13 @@ public final class SnapshotStore {
 
     private Result<Snapshot> read(Path path) {
         if (!Files.isRegularFile(path)) {
-            return Result.fail("SNAPSHOT_MISSING", "Файл снимка отсутствует: " + path.getFileName());
+            return Result.fail("SNAPSHOT_MISSING", "Snapshot file missing: " + path.getFileName());
         }
         try {
             String json = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
             return SnapshotCodec.decode(json);
         } catch (IOException e) {
-            return Result.fail("SNAPSHOT_UNREADABLE", "Снимок не читается: " + e.getMessage());
+            return Result.fail("SNAPSHOT_UNREADABLE", "Could not read snapshot: " + e.getMessage());
         }
     }
 
@@ -159,7 +159,7 @@ public final class SnapshotStore {
     public Result<String> activeJson() {
         Path active = ModulePaths.activeSnapshot(root);
         if (!Files.isRegularFile(active)) {
-            return Result.fail("SNAPSHOT_MISSING", "Активный снимок отсутствует");
+            return Result.fail("SNAPSHOT_MISSING", "No active snapshot");
         }
         try {
             return Result.ok(new String(Files.readAllBytes(active), StandardCharsets.UTF_8));

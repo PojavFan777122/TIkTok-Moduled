@@ -88,11 +88,11 @@ public final class ExitInfoClassifier {
      */
     public static String coverageDescription(int sdkVersion) {
         if (sdkVersion >= 30) {
-            return "ApplicationExitInfo: учитываются краши, native-краши и ANR основного процесса "
-                    + "за последние запуски; повторный учёт одного события исключён.";
+            return "ApplicationExitInfo: records crashes, native crashes and ANRs in the main process "
+                    + "from recent launches; duplicate events are excluded.";
         }
-        return "Android 9–10: ApplicationExitInfo недоступен, поэтому учитываются только Java "
-                + "uncaught exceptions в основном процессе. Покрытие сознательно уже и не включает "
-                + "native-краши и ANR.";
+        return "Android 9–10: ApplicationExitInfo is unavailable, so only Java "
+                + "uncaught exceptions in the main process are recorded. Coverage is intentionally narrower and excludes "
+                + "native crashes and ANRs.";
     }
 }

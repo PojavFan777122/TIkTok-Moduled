@@ -5,14 +5,16 @@ This file distinguishes source code from tested product behavior. A feature is n
 ## Baseline
 
 - [x] Repository scaffold and project boundaries documented.
-- [ ] Reproducible Android build verified in a configured SDK environment.
+- [x] Manager debug APK built with JDK 17 / Android SDK 35; `ciTest` and runtime bridge/restart regression tests pass.
 - [ ] TModules launch verified on a device.
 - [ ] B-001 diagnosed from a real stack trace and fixed; ten-run device acceptance completed.
 - [ ] Demo host DEX loading and method hook verified on a device.
 - [ ] Module archive negative tests and atomic installation verified.
 - [ ] Offline repository cache / descriptor and archive validation verified.
-- [ ] TikTok patcher: not implemented/verified until a supported user-provided APK profile exists.
-- [ ] Region module and in-app manager: not implemented/verified until a version adapter and measurable behavior exist.
+- [x] Supplied TikTok 48.0.4 APK patched twice in a bounded build; source hash, Application/factory, launcher, providers, runtime DEX count and bootstrap call count checked. See [TikTok acceptance](TIKTOK_VERIFICATION.md).
+- [ ] TikTok runtime, modules, restart and ART hooks verified on a supported ARM device. A local TikTok 48.0.4 APK is available for static patch/repatch checks; those do not establish device compatibility.
+- [x] Region module source implements config-driven Android telephony overrides and a packaged DEX; JVM tests verify the mapping.
+- [ ] Region hooks and configuration delivery verified end-to-end in TikTok on a supported ARM device; source implementation is not device acceptance.
 - [ ] Compatibility matrix populated from actual device runs.
 - [x] GitHub Pages store source, descriptor validation and scheduled catalog build implemented.
 - [ ] GitHub Pages deployment run and populated with a real author repository.

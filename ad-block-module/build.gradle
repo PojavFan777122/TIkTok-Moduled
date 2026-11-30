@@ -1,0 +1,28 @@
+// Standalone SDK module; import the resulting ZIP through TModules.
+apply from: rootProject.file('gradle/module-package.gradle')
+
+dependencies {
+    testImplementation project(':core')
+    // DEX tooling is used by tests/offline verification and never enters the module ZIP.
+    testImplementation 'org.smali:dexlib2:2.5.2'
+    testImplementation 'com.google.guava:guava:33.3.1-android'
+}
+
+tasks.named('test') {
+    dependsOn tasks.named('packageModule')
+    systemProperty 'ads.modulePackage', tasks.named('packageModule').get().archiveFile.get().asFile.absolutePath
+}
+
+tasks.register('verifyHostApk', JavaExec) {
+    group = 'verification'
+    description = 'Checks ad filtering targets in a local TikTok APK, without a device.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.moduled.ads.HostApkVerification'
+    doFirst {
+        if (!project.hasProperty('adsHostApk')) {
+            throw new GradleException('Pass -PadsHostApk=/absolute/path/to/tiktok.apk')
+        }
+        args = [project.property('adsHostApk').toString()]
+    }
+}

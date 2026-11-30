@@ -55,7 +55,7 @@ public final class RuntimePayload {
     /** Проверка полноты перед планированием: без DEX патч невозможен. */
     public Result<Void> validate() {
         if (dexFile == null || !dexFile.isFile()) {
-            return Result.fail("PAYLOAD_NO_DEX", "DEX runtime отсутствует: " + dexFile);
+            return Result.fail("PAYLOAD_NO_DEX", "Runtime DEX missing: " + dexFile);
         }
         return Result.ok(null);
     }

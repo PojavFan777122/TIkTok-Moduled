@@ -1,0 +1,49 @@
+// Standalone module: import the ZIP through the manager.
+apply from: rootProject.file('gradle/module-package.gradle')
+
+// Real DEX fixtures verify discovery after class/method renaming.
+def readerFixtureDex = layout.buildDirectory.dir('reader-test-dex')
+tasks.register('readerTestFixturesJar', Jar) {
+    dependsOn tasks.named('testClasses')
+    archiveClassifier = 'reader-fixtures'
+    from(sourceSets.test.output) {
+        include 'dev/moduled/banner/AlwaysOnBannerModuleTest$Reader.class'
+        include 'dev/moduled/banner/AlwaysOnBannerModuleTest$RenamedReader.class'
+        include 'dev/moduled/banner/AlwaysOnBannerModuleTest$ChangedReader.class'
+        include 'dev/moduled/banner/AlwaysOnBannerModuleTest$SimilarReader.class'
+    }
+}
+tasks.register('dexReaderTestFixtures', JavaExec) {
+    dependsOn tasks.named('readerTestFixturesJar')
+    classpath = files(rootProject.resolveD8Jar())
+    mainClass = 'com.android.tools.r8.D8'
+    inputs.file tasks.named('readerTestFixturesJar').flatMap { it.archiveFile }
+    outputs.dir readerFixtureDex
+    doFirst {
+        readerFixtureDex.get().asFile.mkdirs()
+        args = ['--output', readerFixtureDex.get().asFile.absolutePath,
+                '--lib', rootProject.requireAndroidJar(rootProject.ext.compileSdkVersion,
+                        project.name).absolutePath,
+                '--classpath', sourceSets.test.output.classesDirs.singleFile.absolutePath,
+                '--min-api', rootProject.ext.minSdkVersion.toString(),
+                tasks.named('readerTestFixturesJar').get().archiveFile.get().asFile.absolutePath]
+    }
+}
+tasks.named('test') {
+    dependsOn tasks.named('dexReaderTestFixtures')
+    systemProperty 'banner.readerFixtures', readerFixtureDex.get().file('classes.dex').asFile.absolutePath
+}
+
+tasks.register('verifyHostApk', JavaExec) {
+    group = 'verification'
+    description = 'Finds compatible experiment readers in a local APK without using a device.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.moduled.banner.HostApkVerification'
+    doFirst {
+        if (!project.hasProperty('bannerHostApk')) {
+            throw new GradleException('Pass -PbannerHostApk=/absolute/path/to/tiktok.apk')
+        }
+        args = [project.property('bannerHostApk').toString()]
+    }
+}

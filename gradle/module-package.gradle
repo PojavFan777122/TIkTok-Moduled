@@ -1,5 +1,5 @@
-// Сборка пакетов модулей (ТЗ §10.1): ZIP ровно из двух записей —
-// module.json + classes.dex. Классы компилируются против module-api и
+// Module ZIP: module.json + classes.dex + default-config.txt.
+// Classes are compiled against module-api and
 // android.jar, затем дексируются D8 (com.android.tools:r8) и упаковываются.
 //
 // Подключается из sample-module, region-module и inapp-manager.
@@ -35,6 +35,10 @@ tasks.register('dexClasses', JavaExec) {
     }
     classpath = d8Jar != null ? files(d8Jar) : files()
     mainClass = 'com.android.tools.r8.D8'
+    // Arguments are assigned in doFirst, so Gradle cannot infer the module JAR input.
+    // Without this declaration a rebuilt JAR can leave an old classes.dex in the ZIP.
+    inputs.file(tasks.named('jar').flatMap { it.archiveFile })
+    inputs.file(androidJarFile)
     outputs.dir(dexOutDir)
     doFirst {
         if (d8Jar == null) {
@@ -54,7 +58,7 @@ tasks.register('dexClasses', JavaExec) {
 
 tasks.register('packageModule', Zip) {
     group = 'build'
-    description = 'Packages module.json + classes.dex into the module ZIP (§10.1).'
+    description = 'Packages the manifest, DEX and factory config into the module ZIP.'
     dependsOn tasks.named('dexClasses')
     archiveBaseName = project.name
     archiveExtension = 'zip'
@@ -63,6 +67,12 @@ tasks.register('packageModule', Zip) {
     archiveVersion = null
     destinationDirectory = packageOutDir
     from(file('src/main/module/module.json'))
+    from(file('src/main/module/default-config.txt'))
+    doFirst {
+        if (!file('src/main/module/default-config.txt').isFile()) {
+            throw new GradleException("[$project.name] Missing src/main/module/default-config.txt")
+        }
+    }
     from(dexOutDir) {
         include 'classes.dex'
     }

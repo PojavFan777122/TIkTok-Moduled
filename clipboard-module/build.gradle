@@ -1,0 +1,2 @@
+// Standalone clipboard module, packaged with the standard module manifest and DEX.
+apply from: rootProject.file('gradle/module-package.gradle')

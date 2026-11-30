@@ -93,19 +93,19 @@ public final class CrashReports {
         }
         try {
             if (!directory.isDirectory() && !directory.mkdirs()) {
-                notifyFailure("Каталог отчётов недоступен: " + directory);
+                notifyFailure("Reports directory unavailable: " + directory);
                 return null;
             }
             File target = new File(directory, PREFIX + System.currentTimeMillis() + SUFFIX);
             Files.write(target.toPath(), data);
             if (truncated) {
-                notifyTruncated("Отчёт усечён до " + maxReportBytes + " байт; полный системный "
-                        + "отчёт может быть доступен в logcat или tombstone");
+                notifyTruncated("Report truncated to " + maxReportBytes + " bytes; the full system "
+                        + "report may be available in logcat or a tombstone");
             }
             prune();
             return target;
         } catch (IOException | RuntimeException e) {
-            notifyFailure("Не удалось сохранить crash-отчёт: " + e);
+            notifyFailure("Could not save crash report: " + e);
             return null;
         }
     }

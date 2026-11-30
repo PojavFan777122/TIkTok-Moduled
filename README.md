@@ -38,12 +38,14 @@ The project is designed around three principles:
 - **Material 3 manager** with patcher, module storage, catalog, diagnostics and settings screens.
 - **APK analysis and planning** before any write operation.
 - **Runtime DEX injection** as the next `classesN.dex` entry, with duplicate/repatch checks.
+- **Host Application preserved** with bootstrap inserted after `attachBaseContext`.
 - **Pine ART hook backend** bundled for `arm64-v8a` and `armeabi-v7a` payloads.
 - **Automatic first-run signing key** stored in the manager's private storage and reused for updates.
 - **Custom signing** through an imported JKS or PKCS#12 keystore, alias selection and in-memory passwords.
 - **APK Signature Scheme v1/v2/v3** signing followed by verification.
 - **Safe mode, crash reports, module snapshots and a manager ↔ runtime bridge**.
-- **Bundled sample and region modules** for demonstrating the module lifecycle.
+- **Bundled sample and configurable region modules** for TikTok.
+- **Per-module factory config files** applied on first install and restored with **Reset config**.
 
 ## ▲ Quick start
 
@@ -95,11 +97,28 @@ logs or reports.
 ./gradlew :sample-module:packageModule \
   :region-module:packageModule \
   :inapp-manager:packageModule
+
+# Standalone profile banner module
+./gradlew :always-on-banner-module:test :always-on-banner-module:packageModule
+
+# Standalone ad filtering module (import its ZIP through the manager)
+./gradlew :ad-block-module:test :ad-block-module:packageModule
 ```
 
 The runtime payload is assembled automatically by `:manager:bundleRuntimeDex`.
 It contains the runtime, `core`, `module-api`, Pine classes and the native
 libraries needed by the selected ARM ABIs.
+
+Builds use one Gradle worker, a 768 MiB Gradle heap, and 512 MiB heaps for
+forked tests and D8. Kotlin compiles inside Gradle, and the Gradle process exits
+after the build. These are per-process heap limits; native memory and filesystem
+cache add to the total. Run one Gradle command at a time. Raising a heap limit
+or starting several builds increases total memory use.
+
+Keep SDK/JDK installations and temporary APK files on disk when `/tmp` is
+tmpfs. Set `TMPDIR` and `JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=<on-disk-directory>`
+for verification runs. See [TikTok acceptance](docs/TIKTOK_VERIFICATION.md) for
+the real APK test, total memory limits and the remaining device checks.
 
 ## ◇ Project map
 
@@ -112,7 +131,9 @@ libraries needed by the selected ARM ABIs.
 | `module-api` | Stable author-facing module API (`apiVersion: 1`) |
 | `standalone-ui` | Shared Material 3 components |
 | `sample-module` | Minimal authoring example |
-| `region-module` | Bundled region demonstration module |
+| `region-module` | Bundled configurable region and telephony module |
+| `always-on-banner-module` | Standalone profile banner flags with reader discovery across updates |
+| `ad-block-module` | Standalone ad post/search-card filtering and splash ad flags ([details](docs/AD_BLOCK_MODULE.md)) |
 | `inapp-manager` | Optional manager module running inside the host |
 | `site` | Static module catalog |
 
@@ -121,6 +142,7 @@ libraries needed by the selected ARM ABIs.
 - **Minimum Android API:** 28 for the manager; runtime payload follows the
   project minimum API configuration.
 - **Native hook payloads:** `arm64-v8a`, `armeabi-v7a`.
+- **Hook backend:** Pine 0.3.0; runtime rejects Android API above 35.
 - **Input:** base APKs are supported; split APK workflows are intentionally
   reported rather than silently guessed.
 - **Target versions:** compatibility is analyzed from the selected APK. The
@@ -145,6 +167,8 @@ place.
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — components and data flows
 - [`docs/MODULE_AUTHORING.md`](docs/MODULE_AUTHORING.md) — module author guide
+- [`docs/REGION_MODULE.md`](docs/REGION_MODULE.md) — region module config and limits
+- [`docs/ALWAYS_ON_BANNER_MODULE.md`](docs/ALWAYS_ON_BANNER_MODULE.md) — profile banner module and update compatibility
 - [`docs/DELIVERY.md`](docs/DELIVERY.md) — delivery and artifact checklist
 - [`docs/NFR_METHOD.md`](docs/NFR_METHOD.md) — performance test method
 - [`docs/adr/`](docs/adr/) — recorded architecture decisions

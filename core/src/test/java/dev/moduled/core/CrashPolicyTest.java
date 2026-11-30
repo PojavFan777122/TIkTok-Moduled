@@ -76,28 +76,25 @@ public class CrashPolicyTest {
         return new CrashPolicy.Event(id, type, clock.monotonicMs(), clock.wallMs());
     }
 
-    /** CR-01: порог — три подтверждённых сбоя в 10-минутном окне (не «два и больше»). */
+    /** Two crashes -> safe mode on the next (third) launch. */
     @Test
-    public void twoCrashesDoNotLatchButThreeDo() {
+    public void twoCrashedLaunchesPutThirdLaunchInSafeMode() {
         CrashPolicy policy = policy();
         assertFalse(policy.shouldRunSafeMode());
 
         assertTrue(policy.recordEvent(crash("c1")));
+        assertFalse(policy.shouldRunSafeMode());
         clock.advanceMs(1000);
         assertTrue(policy.recordEvent(crash("c2")));
         assertEquals(2, policy.recentCrashCount());
-        assertFalse("Two crashes must not trigger safe mode", policy.shouldRunSafeMode());
-
-        clock.advanceMs(1000);
-        assertTrue(policy.recordEvent(crash("c3")));
-        assertEquals(3, policy.recentCrashCount());
-        assertTrue("Third crash in window must latch safe mode", policy.shouldRunSafeMode());
+        assertTrue("Two crashes must trigger safe mode on next launch", policy.shouldRunSafeMode());
+        assertTrue(new CrashPolicy(clock, store).shouldRunSafeMode());
     }
 
     @Test
     public void windowIsTenMinutesSliding() {
         assertEquals(10L * 60 * 1000, CrashPolicy.WINDOW_MS);
-        assertEquals(3, CrashPolicy.CRASH_THRESHOLD);
+        assertEquals(2, CrashPolicy.CRASH_THRESHOLD);
 
         // Три сбоя внутри окна -> защёлка.
         CrashPolicy policy = policy();
@@ -114,9 +111,11 @@ public class CrashPolicyTest {
         fresh.recordEvent(crash("w1"));
         clock.advanceMs(CrashPolicy.WINDOW_MS + 1);
         fresh.recordEvent(crash("w2"));
+        assertEquals("Only recent diagnostics use a sliding window", 1, fresh.recentCrashCount());
+        assertTrue("An idle gap does not prove a healthy launch", fresh.shouldRunSafeMode());
         fresh.recordEvent(crash("w3"));
         assertEquals("Первый сбой обязан выпасть из окна", 2, fresh.recentCrashCount());
-        assertFalse(fresh.shouldRunSafeMode());
+        assertTrue(fresh.shouldRunSafeMode());
 
         clock.advanceMs(1000);
         fresh.recordEvent(crash("w4"));
@@ -152,9 +151,9 @@ public class CrashPolicyTest {
         // Даже вперемешку с реальными крашами порог не достигается.
         policy.recordEvent(crash("c1"));
         policy.recordEvent(event("f2", CrashPolicy.EventType.FORCE_STOP));
-        policy.recordEvent(crash("c2"));
+        policy.recordEvent(event("still-not-a-crash", CrashPolicy.EventType.UNKNOWN));
         policy.recordEvent(event("n2", CrashPolicy.EventType.NORMAL_EXIT));
-        assertEquals(2, policy.recentCrashCount());
+        assertEquals(1, policy.recentCrashCount());
         assertFalse(policy.shouldRunSafeMode());
     }
 
@@ -206,8 +205,10 @@ public class CrashPolicyTest {
         CrashPolicy afterRestart = new CrashPolicy(clock, store);
         assertFalse("Reset must be persisted", afterRestart.shouldRunSafeMode());
 
-        // После сброса прежние id не «воскресают»: новый сбой считается заново.
-        assertTrue(afterRestart.recordEvent(crash("c1")));
+        // Historical events cannot resurrect the latch after an explicit reset.
+        assertFalse(afterRestart.recordEvent(crash("c1")));
+        clock.advanceMs(1);
+        assertTrue(afterRestart.recordEvent(crash("new-crash")));
         assertEquals(1, afterRestart.recentCrashCount());
     }
 
@@ -248,7 +249,7 @@ public class CrashPolicyTest {
 
         CrashPolicy second = new CrashPolicy(clock, store);
         assertEquals(2, second.recentCrashCount());
-        assertFalse(second.shouldRunSafeMode());
+        assertTrue(second.shouldRunSafeMode());
         second.recordEvent(crash("c3"));
         assertTrue(second.shouldRunSafeMode());
     }
@@ -263,6 +264,50 @@ public class CrashPolicyTest {
         CrashPolicy second = new CrashPolicy(clock, store);
         assertEquals(0, second.recentCrashCount());
         second.recordEvent(crash("c3"));
-        assertFalse(second.shouldRunSafeMode());
+        assertTrue("Waiting does not clear an already latched safe mode", second.shouldRunSafeMode());
+    }
+
+    @Test
+    public void healthyLaunchBreaksCrashStreakWithoutErasingDiagnostics() {
+        CrashPolicy first = policy();
+        first.recordEvent(crash("first"));
+        clock.advanceMs(30_000);
+        first.recordHealthyLaunch();
+        assertEquals(0, first.consecutiveCrashCount());
+        clock.advanceMs(1);
+        CrashPolicy afterHealthy = policy();
+        afterHealthy.recordEvent(crash("second"));
+        assertEquals(2, afterHealthy.recentCrashCount());
+        assertEquals(1, afterHealthy.consecutiveCrashCount());
+        assertFalse(afterHealthy.shouldRunSafeMode());
+    }
+
+    @Test
+    public void replayedCrashBeforeHealthyBoundaryDoesNotExtendStreak() {
+        CrashPolicy p = policy();
+        CrashPolicy.Event oldCrash = crash("old-unseen-event");
+        clock.advanceMs(30_000);
+        p.recordHealthyLaunch();
+        assertTrue(p.recordEvent(oldCrash));
+        assertEquals(0, p.consecutiveCrashCount());
+        assertFalse(p.shouldRunSafeMode());
+    }
+
+    @Test
+    public void healthyLaunchDoesNotUnlatchSafeMode() {
+        CrashPolicy p = policy();
+        p.recordEvent(crash("a"));
+        p.recordEvent(crash("b"));
+        clock.advanceMs(30_000);
+        p.recordHealthyLaunch();
+        assertTrue(p.shouldRunSafeMode());
+        assertTrue(policy().shouldRunSafeMode());
+    }
+
+    @Test
+    public void legacyStateMigratesTwoCrashesToSafeMode() {
+        store.corruptValue = "v1\nsafeMode 0\ncorrupted 0\nlastReset 0\n"
+                + "crash a 0 1700000000000\ncrash b 1 1700000000001\n";
+        assertTrue(policy().shouldRunSafeMode());
     }
 }

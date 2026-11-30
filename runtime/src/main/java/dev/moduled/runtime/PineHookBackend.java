@@ -33,7 +33,7 @@ public final class PineHookBackend implements HookBackend {
     public static final String NAME = "pine-0.3.0";
     public static final String LOADED_LIBRARY = "tmoduled-hook";
 
-    /** Pine 0.3.0 заявляет поддержку до Android 15; API 16 пока блокируем. */
+    /** Pine 0.3.0 заявляет поддержку до Android 15; Android 16 пока блокируем. */
     private static final int MAX_SUPPORTED_SDK = 35;
 
     private final Object initializationLock = new Object();
@@ -56,22 +56,22 @@ public final class PineHookBackend implements HookBackend {
             return "";
         }
         String reason = failure;
-        return reason != null ? reason : "Pine не инициализирован";
+        return reason != null ? reason : "Pine not initialized";
     }
 
     @Override
     public HookResult hook(final Member target, final HookCallback callback) {
         if (target == null) {
             return HookResult.failed(HookResult.ERR_TARGET_NOT_FOUND,
-                    "Целевой Member равен null");
+                    "Target Member is null");
         }
         if (callback == null) {
             return HookResult.failed(HookResult.ERR_UNSUPPORTED_TARGET,
-                    "Callback равен null");
+                    "Callback is null");
         }
         if (!isHookable(target)) {
             return HookResult.failed(HookResult.ERR_UNSUPPORTED_TARGET,
-                    "Pine поддерживает только неабстрактные методы и конструкторы: " + target);
+                    "Pine supports only non-abstract methods and constructors: " + target);
         }
         if (!ensureAvailable()) {
             return HookResult.failed(HookResult.ERR_BACKEND_UNAVAILABLE,
@@ -118,7 +118,7 @@ public final class PineHookBackend implements HookBackend {
             });
             if (unhook == null) {
                 return HookResult.failed(HookResult.ERR_BACKEND_FAILURE,
-                        "Pine вернул null handle");
+                        "Pine returned a null handle");
             }
             return HookResult.hooked(new HookHandle() {
                 private final AtomicBoolean active = new AtomicBoolean(true);
@@ -177,11 +177,11 @@ public final class PineHookBackend implements HookBackend {
                 int sdk = Build.VERSION.SDK_INT;
                 if (sdk < Build.VERSION_CODES.KITKAT || sdk > MAX_SUPPORTED_SDK) {
                     throw new UnsupportedOperationException(
-                            "Pine 0.3.0 подтверждён для API 19..35, текущий API " + sdk);
+                    "Pine 0.3.0 verified for API 19..35; current API " + sdk);
                 }
                 if (!hasSupportedAbi()) {
                     throw new UnsupportedOperationException(
-                            "Pine 0.3.0 payload содержит только arm64-v8a и armeabi-v7a");
+                    "Pine 0.3.0 payload contains only arm64-v8a and armeabi-v7a");
                 }
 
                 // PineConfig deliberately has no default sdkLevel; Pine rejects

@@ -47,11 +47,11 @@ public final class BackendHookApi implements HookApi {
         if (result.isSuccess()) {
             installedCount++;
             log.log(RuntimeEvent.HOOK_INSTALLED, moduleId,
-                    "Hook установлен: " + result.handle().targetDescription()
+                    "Hook installed: " + result.handle().targetDescription()
                             + " (backend " + backend.name() + ')');
         } else {
             log.log(RuntimeEvent.HOOK_FAILED, moduleId,
-                    "Hook не установлен: " + result.errorCode() + " — " + result.message());
+                    "Hook not installed: " + result.errorCode() + " — " + result.message());
         }
         return result;
     }

@@ -56,12 +56,12 @@ public final class CatalogClient {
             data = fetch(url, Limits.MAX_CATALOG_BYTES, legacyCancel, atomicCancel);
         } catch (IOException e) {
             if (isCancelled(legacyCancel, atomicCancel)) {
-                return Result.fail("CATALOG_CANCELLED", "Обновление каталога отменено");
+                return Result.fail("CATALOG_CANCELLED", "Catalog refresh cancelled");
             }
-            return Result.fail("CATALOG_FETCH_FAILED", "Не удалось получить каталог: " + e.getMessage());
+            return Result.fail("CATALOG_FETCH_FAILED", "Could not fetch catalog: " + e.getMessage());
         }
         if (isCancelled(legacyCancel, atomicCancel)) {
-            return Result.fail("CATALOG_CANCELLED", "Обновление каталога отменено");
+            return Result.fail("CATALOG_CANCELLED", "Catalog refresh cancelled");
         }
         Result<CatalogIndex> index = CatalogIndex.validate(data);
         if (!index.isOk()) {
@@ -89,13 +89,13 @@ public final class CatalogClient {
             data = fetch(url, Limits.MAX_DESCRIPTOR_BYTES, legacyCancel, atomicCancel);
         } catch (IOException e) {
             if (isCancelled(legacyCancel, atomicCancel)) {
-                return Result.fail("DESCRIPTOR_CANCELLED", "Загрузка отменена");
+                return Result.fail("DESCRIPTOR_CANCELLED", "Download cancelled");
             }
             return Result.fail("DESCRIPTOR_FETCH_FAILED",
-                    "Не удалось получить descriptor: " + e.getMessage());
+                    "Could not fetch descriptor: " + e.getMessage());
         }
         if (isCancelled(legacyCancel, atomicCancel)) {
-            return Result.fail("DESCRIPTOR_CANCELLED", "Загрузка отменена");
+            return Result.fail("DESCRIPTOR_CANCELLED", "Download cancelled");
         }
         return RemoteDescriptor.validate(data);
     }
@@ -122,7 +122,7 @@ public final class CatalogClient {
                                                     boolean[] legacyCancel,
                                                     AtomicBoolean atomicCancel) {
         if (descriptor == null) {
-            return Result.fail("DOWNLOAD_NO_DESCRIPTOR", "Descriptor отсутствует");
+            return Result.fail("DOWNLOAD_NO_DESCRIPTOR", "Descriptor missing");
         }
         Result<Void> policy = UrlPolicy.check(descriptor.downloadUrl);
         if (!policy.isOk()) {
@@ -130,7 +130,7 @@ public final class CatalogClient {
         }
         if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
             return Result.fail("DOWNLOAD_NO_TEMP_DIR",
-                    "Не удалось создать временный каталог: " + tempDir);
+                    "Could not create temporary directory: " + tempDir);
         }
         File target = new File(tempDir, "download-" + descriptor.manifest.id + '-'
                 + System.currentTimeMillis() + ".zip");
@@ -141,40 +141,40 @@ public final class CatalogClient {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
             if (isCancelled(legacyCancel, atomicCancel)) {
-                return Result.fail("DOWNLOAD_CANCELLED", "Скачивание отменено пользователем");
+                return Result.fail("DOWNLOAD_CANCELLED", "Download cancelled by user");
             }
-            return Result.fail("DOWNLOAD_FAILED", "Скачивание не удалось: " + e.getMessage());
+            return Result.fail("DOWNLOAD_FAILED", "Download failed: " + e.getMessage());
         }
         if (isCancelled(legacyCancel, atomicCancel)) {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
-            return Result.fail("DOWNLOAD_CANCELLED", "Скачивание отменено пользователем");
+            return Result.fail("DOWNLOAD_CANCELLED", "Download cancelled by user");
         }
         String actualHash;
         try {
             actualHash = Hashing.sha256Hex(java.nio.file.Files.readAllBytes(target.toPath()));
         } catch (IOException e) {
-            return Result.fail("DOWNLOAD_UNREADABLE", "Скачанный файл не читается: " + e.getMessage());
+            return Result.fail("DOWNLOAD_UNREADABLE", "Could not read downloaded file: " + e.getMessage());
         }
         if (isCancelled(legacyCancel, atomicCancel)) {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
-            return Result.fail("DOWNLOAD_CANCELLED", "Скачивание отменено пользователем");
+            return Result.fail("DOWNLOAD_CANCELLED", "Download cancelled by user");
         }
         if (!actualHash.equalsIgnoreCase(descriptor.archiveSha256)) {
             // §13.2: подмена архива — отказ до установки.
             //noinspection ResultOfMethodCallIgnored
             target.delete();
             return Result.fail("DOWNLOAD_HASH_MISMATCH",
-                    "SHA-256 архива не совпал: ожидался " + descriptor.archiveSha256
-                            + ", получен " + actualHash + ". Установка отменена.");
+                    "Archive SHA-256 mismatch: expected " + descriptor.archiveSha256
+                            + ", received " + actualHash + ". Installation cancelled.");
         }
         Result<ModuleManifest> archiveManifest = ArchiveValidator.validateModulePackage(target.toPath());
         if (!archiveManifest.isOk()) {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
             return Result.fail(archiveManifest.errorCode(),
-                    "Скачанный пакет не прошёл проверку: " + archiveManifest.errorMessage());
+                    "Downloaded package failed verification: " + archiveManifest.errorMessage());
         }
         Result<Void> match = RemoteDescriptor.matchesArchiveManifest(descriptor, archiveManifest.value());
         if (!match.isOk()) {
@@ -185,7 +185,7 @@ public final class CatalogClient {
         if (isCancelled(legacyCancel, atomicCancel)) {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
-            return Result.fail("DOWNLOAD_CANCELLED", "Скачивание отменено пользователем");
+            return Result.fail("DOWNLOAD_CANCELLED", "Download cancelled by user");
         }
         return Result.ok(new DownloadedModule(target, descriptor, archiveManifest.value(),
                 actualHash, written));
