@@ -92,7 +92,9 @@
     <string name="modules_state_broken">Package broken</string>
     <string name="modules_pending_apply">pending apply</string>
     <string name="modules_bundled_badge">bundled</string>
-    <string name="modules_new_installed_disabled">A new third-party module is installed DISABLED (§11.8)</string>
+    <string name="modules_new_installed_disabled">Module installed and disabled</string>
+    <string name="modules_updated_enabled">Module updated; remains enabled</string>
+    <string name="card_trust_official">Official repository</string>
     <string name="modules_restart_host">Restart TikTok</string>
     <string name="modules_restart_note">Apply publishes the module snapshot, but Android does not let a normal app force-stop a foreground TikTok process. TModules will open the patched TikTok. If the module is still pending, open TikTok’s system info, tap Force stop, then open TikTok again.</string>
     <string name="modules_restart_open">Open TikTok</string>

@@ -59,16 +59,21 @@ public final class RepositoryStore {
         if (settings.getBoolean("officialRepositoryV2Seeded", false)) return Result.ok(null);
         Source old = find(OfficialRepository.LEGACY_CATALOG_URL);
         Source current = find(OfficialRepository.CATALOG_URL);
-        if (current == null) {
+        boolean previouslySeeded = settings.getBoolean("catalogDefaultSourceSeeded", false);
+        // Absence after the old one-time seed also covers a source the user removed.
+        if (current == null && (old != null || !previouslySeeded)) {
             current = new Source(OfficialRepository.CATALOG_URL, "TikTok Moduled — official", old == null || old.enabled);
             sources.add(0, current);
         }
         if (old != null) {
             sources.remove(old);
-            deleteCache(old.url); // The old cache is not authenticated by the new source.
         }
         Result<Void> saved = flushSources();
-        if (!saved.isOk()) return saved;
+        if (!saved.isOk()) {
+            loadSources();
+            return saved;
+        }
+        if (old != null) deleteCache(old.url); // Do not carry old catalog entries into the new source.
         Result<Void> legacy = settings.setBoolean("catalogDefaultSourceSeeded", true);
         if (!legacy.isOk()) return legacy;
         return settings.setBoolean("officialRepositoryV2Seeded", true);

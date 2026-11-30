@@ -86,7 +86,6 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
     public static final String DEFAULT_CATALOG_URL =
             OfficialRepository.CATALOG_URL;
 
-    private static final String KEY_SEEDED = "catalogDefaultSourceSeeded";
     private static final String KEY_QUERY = "catalogQuery";
     private static final long SEARCH_DEBOUNCE_MS = 160L;
 
@@ -700,7 +699,8 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
             }
             setBusy(false, null);
             if (first.isOk()) {
-                snack(getString(R.string.modules_new_installed_disabled));
+                snack(getString(first.value().record.state.enabled
+                        ? R.string.modules_updated_enabled : R.string.modules_new_installed_disabled));
                 loadLocalState(false);
                 return;
             }
@@ -720,7 +720,8 @@ public final class CatalogBrowserActivity extends BaseScreenActivity {
                                 return;
                             }
                             if (confirmed.isOk()) {
-                                snack(getString(R.string.modules_new_installed_disabled));
+                                snack(getString(confirmed.value().record.state.enabled
+                                        ? R.string.modules_updated_enabled : R.string.modules_new_installed_disabled));
                                 loadLocalState(false);
                             } else {
                                 Dialogs.showError(this, getString(R.string.state_error),

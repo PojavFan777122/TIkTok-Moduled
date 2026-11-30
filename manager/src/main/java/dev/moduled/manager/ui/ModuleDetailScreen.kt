@@ -176,7 +176,14 @@ private fun DetailInfo(record: ModuleRecord) {
         Column(Modifier.padding(ModuledSpacing.card), verticalArrangement = Arrangement.spacedBy(ModuledSpacing.item)) {
             Text(stringResource(R.string.card_details_eyebrow), style = MaterialTheme.typography.titleMedium)
             DetailLine(Icons.Default.Info, stringResource(R.string.card_version_label), stringResource(R.string.card_version_value, record.manifest.version, record.manifest.versionCode))
-            DetailLine(Icons.Default.Security, stringResource(R.string.card_trust_label), if (record.state.trustConfirmed) stringResource(R.string.card_trust_value, Formatters.shortHash(record.state.authorKeyFingerprint)) else stringResource(R.string.card_trust_unconfirmed))
+            val trust = when {
+                !record.state.trustConfirmed -> stringResource(R.string.card_trust_unconfirmed)
+                record.state.origin == ModuleState.Origin.REPOSITORY &&
+                    dev.moduled.manager.repo.OfficialRepository.isOfficial(record.state.sourceUrl) ->
+                    stringResource(R.string.card_trust_official)
+                else -> stringResource(R.string.card_trust_value, Formatters.shortHash(record.state.authorKeyFingerprint))
+            }
+            DetailLine(Icons.Default.Security, stringResource(R.string.card_trust_label), trust)
             DetailLine(Icons.Default.Info, stringResource(R.string.card_size_label), Formatters.sizeWithBytes(record.configBytes))
             DetailLine(Icons.Default.Info, stringResource(R.string.card_source_label), sourceText(record.state))
             HashLine("Archive SHA-256", record.state.archiveSha256)

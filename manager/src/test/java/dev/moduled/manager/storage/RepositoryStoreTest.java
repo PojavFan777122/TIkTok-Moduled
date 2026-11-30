@@ -61,6 +61,31 @@ public class RepositoryStoreTest {
     }
 
     @Test
+    public void migrationRespectsPreviouslyRemovedDefault() throws IOException {
+        SettingsStore settings = new SettingsStore(tmp.newFile("settings"));
+        settings.setBoolean("catalogDefaultSourceSeeded", true);
+        repositories.addSource("https://custom.example/catalog.json", "Custom");
+        assertTrue(repositories.initializeOfficialSource(settings).isOk());
+        assertEquals(1, repositories.sources().size());
+        assertEquals("https://custom.example/catalog.json", repositories.sources().get(0).url);
+    }
+
+    @Test
+    public void migrationDoesNotDuplicateCurrentSourceOrCarryLegacyCache() throws IOException {
+        SettingsStore settings = new SettingsStore(tmp.newFile("settings"));
+        repositories.addSource(OfficialRepository.CATALOG_URL, "My official source");
+        repositories.setEnabled(OfficialRepository.CATALOG_URL, false);
+        repositories.addSource(OfficialRepository.LEGACY_CATALOG_URL, "Old");
+        repositories.cacheCatalog(OfficialRepository.LEGACY_CATALOG_URL, CATALOG.getBytes(StandardCharsets.UTF_8));
+        assertTrue(repositories.initializeOfficialSource(settings).isOk());
+        assertEquals(1, repositories.sources().size());
+        assertEquals("My official source", repositories.sources().get(0).name);
+        assertFalse(repositories.sources().get(0).enabled);
+        assertFalse(repositories.cachedCatalog(OfficialRepository.LEGACY_CATALOG_URL).isOk());
+        assertFalse(repositories.cachedCatalog(OfficialRepository.CATALOG_URL).isOk());
+    }
+
+    @Test
     public void addsAndRemovesHttpsSources() {
         assertTrue(repositories.addSource("https://catalog.example/index.json", "Основной").isOk());
         assertEquals(1, repositories.sources().size());

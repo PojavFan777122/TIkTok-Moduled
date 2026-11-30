@@ -215,8 +215,11 @@ public final class ModuleDetailActivity extends BaseScreenActivity {
                 sourceLine(record.state)));
         grid.addView(detailRow(R.drawable.ic_security, getString(R.string.card_trust_label),
                 record.state.trustConfirmed
-                        ? getString(R.string.card_trust_confirmed,
-                        Formatters.shortHash(record.state.authorKeyFingerprint))
+                        ? (record.state.origin == ModuleState.Origin.REPOSITORY
+                            && dev.moduled.manager.repo.OfficialRepository.isOfficial(record.state.sourceUrl)
+                            ? getString(R.string.card_trust_official)
+                            : getString(R.string.card_trust_confirmed,
+                        Formatters.shortHash(record.state.authorKeyFingerprint)))
                         : getString(R.string.card_trust_not_confirmed)));
         grid.addView(detailRow(R.drawable.ic_download, getString(R.string.card_size_label),
                 Formatters.sizeWithBytes(record.configBytes)));

@@ -290,7 +290,8 @@ class CatalogViewModel : ViewModel() {
                 pendingChoice = null
                 _state.value = _state.value.copy(
                     busy = false, busyLabel = "", installPrompt = null,
-                    notice = "Module installed and disabled", error = null
+                    notice = if (result.value().record.state.enabled) "Module updated; remains enabled"
+                        else "Module installed and disabled", error = null
                 )
                 loadLocalState()
             } else if (result.errorCode() == "INSTALL_REQUIRES_CONFIRMATION" ||

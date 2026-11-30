@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.moduled.manager.TModulesApplication
 import dev.moduled.manager.R
+import dev.moduled.manager.repo.OfficialRepository
 
 private data class CatalogInstallSelection(
     val item: CatalogItemUi,
@@ -83,6 +84,10 @@ fun CatalogScreen(
     var selection by remember { mutableStateOf<CatalogInstallSelection?>(null) }
     var newSource by remember { mutableStateOf("") }
     val bottomPadding = LocalScreenBottomPadding.current
+    val chooseInstall: (CatalogItemUi, CatalogSourceChoice) -> Unit = { item, choice ->
+        if (OfficialRepository.isOfficial(choice.source.url)) model.requestInstall(item, choice)
+        else selection = CatalogInstallSelection(item, choice)
+    }
 
     LaunchedEffect(application) { model.attach(application) }
 
@@ -150,7 +155,7 @@ fun CatalogScreen(
                 CatalogItemCard(
                     item = item,
                     onInstall = {
-                        if (item.sources.size == 1) selection = CatalogInstallSelection(item, item.sources.first())
+                        if (item.sources.size == 1) chooseInstall(item, item.sources.first())
                         else sourceChoice = item
                     },
                     onDescriptor = { choice -> openUrl(context, choice.manifestUrl) },
@@ -171,7 +176,7 @@ fun CatalogScreen(
                         TextButton(
                             onClick = {
                                 sourceChoice = null
-                                selection = CatalogInstallSelection(item, choice)
+                                chooseInstall(item, choice)
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(choice.source.name.ifBlank { choice.source.url }, maxLines = 2, overflow = TextOverflow.Ellipsis) }
