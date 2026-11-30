@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Каталог и репозитории: сеть нужна только по явному действию пользователя (§13.2). -->
+    <!-- Catalog refresh on entry and GitHub release checks; downloads require user action. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Установка готового APK из патчера: файл отдаётся установщику через FileProvider. -->

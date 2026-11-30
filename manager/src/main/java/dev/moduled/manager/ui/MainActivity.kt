@@ -93,6 +93,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.collectAsState
 import dev.moduled.manager.TModulesApplication
 import dev.moduled.manager.R
 import dev.moduled.manager.storage.SettingsStore
@@ -148,6 +150,9 @@ private data class ManagerDestination(
 private fun ManagerApp() {
     val context = LocalContext.current
     val app = context.applicationContext as TModulesApplication
+    val updater: UpdateViewModel = viewModel()
+    val updateState by updater.state.collectAsState()
+    LaunchedEffect(app) { updater.attach(app) }
     var themeEpoch by remember { mutableIntStateOf(0) }
     val mode = remember(themeEpoch) {
         ThemeMode.fromStorage(app.settings().getString(SettingsStore.KEY_THEME, ThemeMode.SYSTEM.name))
@@ -191,6 +196,7 @@ private fun ManagerApp() {
     BackHandler(enabled = destination.isNested, onBack = goBack)
 
     ModuledTheme(mode) {
+        UpdateDialog(updater)
         val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         SideEffect {
             context.findActivity()?.window?.let { window ->
@@ -312,6 +318,8 @@ private fun ManagerApp() {
                                                     "access" -> AccessScreen(onBack = { settingsRoute = "settings" })
                                                     "diagnostics" -> DiagnosticsScreen(onBack = { settingsRoute = "settings" })
                                                     else -> SettingsScreen(
+                                                        updateState = updateState,
+                                                        onCheckUpdates = { updater.check() },
                                                         onOpenAccess = { settingsRoute = "access" },
                                                         onOpenDiagnostics = { settingsRoute = "diagnostics" },
                                                         onThemeChanged = { themeEpoch++ },

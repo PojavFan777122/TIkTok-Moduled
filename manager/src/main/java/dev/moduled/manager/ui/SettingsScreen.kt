@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,8 @@ fun SettingsScreen(
     onOpenAccess: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onThemeChanged: () -> Unit,
+    updateState: UpdateUiState,
+    onCheckUpdates: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as TModulesApplication
@@ -82,10 +85,20 @@ fun SettingsScreen(
             ) {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
-                    supportingContent = { Text(stringResource(R.string.settings_version)) },
+                    supportingContent = { Text(updateState.installedVersion) },
                     leadingContent = { TonalIcon(Icons.Outlined.Extension, prominent = true) },
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
+                Column(Modifier.padding(horizontal = ModuledSpacing.card)) {
+                    Text(stringResource(R.string.update_auto_check_note), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onCheckUpdates, enabled = !updateState.busy) {
+                        Text(stringResource(if (updateState.checking) R.string.update_checking else R.string.update_check))
+                    }
+                    if (updateState.checked && updateState.release == null) {
+                        Text(stringResource(R.string.update_current), style = MaterialTheme.typography.bodySmall)
+                    }
+                    updateState.error?.let { MessageCard(it, true) }
+                }
             }
 
             InfoCard(

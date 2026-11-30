@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -126,7 +127,7 @@ fun CatalogScreen(
                 Text(stringResource(R.string.catalog_sources))
             }
         }
-        if (state.busy) {
+        if (state.busy && !state.refreshing) {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.padding(end = 8.dp).width(18.dp).height(18.dp), strokeWidth = 2.dp)
                 Text(state.busyLabel, style = MaterialTheme.typography.bodySmall)
@@ -143,26 +144,32 @@ fun CatalogScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp)
         )
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(ModuledSpacing.section),
-            contentPadding = PaddingValues(top = ModuledSpacing.section, bottom = ModuledSpacing.section + bottomPadding)
+        PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = { if (!state.busy) model.refreshSources() },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            if (state.items.isEmpty()) item {
-                CatalogEmpty(state.query.isNotBlank(), onRefresh = model::refreshSources, onClear = { model.setQuery("") })
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(ModuledSpacing.section),
+                contentPadding = PaddingValues(top = ModuledSpacing.section, bottom = ModuledSpacing.section + bottomPadding)
+            ) {
+                if (state.items.isEmpty()) item {
+                    CatalogEmpty(state.query.isNotBlank(), onRefresh = model::refreshSources, onClear = { model.setQuery("") })
+                }
+                items(state.items, key = { it.id }) { item ->
+                    CatalogItemCard(
+                        item = item,
+                        onInstall = {
+                            if (item.sources.size == 1) chooseInstall(item, item.sources.first())
+                            else sourceChoice = item
+                        },
+                        onDescriptor = { choice -> openUrl(context, choice.manifestUrl) },
+                        onOpenModule = { onOpenModule(item.id) }
+                    )
+                }
+                if (state.notes.isNotEmpty()) item { CatalogNotes(state.notes) }
             }
-            items(state.items, key = { it.id }) { item ->
-                CatalogItemCard(
-                    item = item,
-                    onInstall = {
-                        if (item.sources.size == 1) chooseInstall(item, item.sources.first())
-                        else sourceChoice = item
-                    },
-                    onDescriptor = { choice -> openUrl(context, choice.manifestUrl) },
-                    onOpenModule = { onOpenModule(item.id) }
-                )
-            }
-            if (state.notes.isNotEmpty()) item { CatalogNotes(state.notes) }
         }
     }
 

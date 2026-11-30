@@ -10,6 +10,7 @@ import dev.moduled.manager.TModulesApplication
 import dev.moduled.manager.repo.CatalogClient
 import dev.moduled.manager.repo.OfficialRepository
 import dev.moduled.manager.repo.UrlFetcher
+import dev.moduled.manager.repo.HttpFetcher
 import dev.moduled.manager.storage.InstallOutcome
 import dev.moduled.manager.storage.InstallRequest
 import dev.moduled.manager.storage.ModuleRecord
@@ -61,6 +62,7 @@ data class CatalogUiState(
     val notes: List<String> = emptyList(),
     val query: String = "",
     val busy: Boolean = false,
+    val refreshing: Boolean = false,
     val busyLabel: String = "",
     val sourceCount: Int = 0,
     val notice: String? = null,
@@ -74,7 +76,7 @@ private data class CatalogSourceEntry(
 )
 
 /** Repository/cache/install state for the catalog embedded in Modules. */
-class CatalogViewModel : ViewModel() {
+class CatalogViewModel(private val fetcher: HttpFetcher = UrlFetcher()) : ViewModel() {
     companion object {
         const val DEFAULT_CATALOG_URL =
             OfficialRepository.CATALOG_URL
@@ -85,17 +87,14 @@ class CatalogViewModel : ViewModel() {
     private val merged = linkedMapOf<String, MutableList<CatalogSourceEntry>>()
     private val installed = mutableSetOf<String>()
     private var app: TModulesApplication? = null
-    private var initialized = false
     private var operation = AtomicBoolean(false)
     private var pendingDownload: CatalogClient.DownloadedModule? = null
     private var pendingChoice: CatalogSourceEntry? = null
 
     fun attach(application: TModulesApplication) {
         app = application
-        if (!initialized) {
-            initialized = true
-            loadLocalState()
-        }
+        // Every entry shows the cache immediately, then refreshes enabled sources.
+        loadLocalState(refreshAfterLoad = true)
     }
 
     fun setQuery(query: String) {
@@ -109,7 +108,7 @@ class CatalogViewModel : ViewModel() {
 
     fun cancel() {
         operation.set(true)
-        _state.value = _state.value.copy(notice = "Operation cancelled", busy = false, busyLabel = "")
+        _state.value = _state.value.copy(notice = "Operation cancelled", busy = false, refreshing = false, busyLabel = "")
     }
 
     fun refreshSources() {
@@ -119,13 +118,13 @@ class CatalogViewModel : ViewModel() {
             return
         }
         val token = beginOperation()
-        _state.value = _state.value.copy(busy = true, busyLabel = "Refreshing sources…", error = null)
+        _state.value = _state.value.copy(busy = true, refreshing = true, busyLabel = "Refreshing sources…", notice = null, error = null)
         viewModelScope.launch(Dispatchers.IO) {
             var success = 0
             var problem: String? = null
             try {
                 val store = RepositoryStore(application.repositoryRoot())
-                val client = CatalogClient(UrlFetcher())
+                val client = CatalogClient(fetcher)
                 store.sources().forEach { source ->
                     if (!source.enabled || token.get()) return@forEach
                     val result = client.fetchCatalog(source.url, token)
@@ -144,7 +143,7 @@ class CatalogViewModel : ViewModel() {
             withContext(Dispatchers.Main.immediate) {
                 if (token != operation) return@withContext
                 _state.value = _state.value.copy(
-                    busy = false, busyLabel = "",
+                    busy = false, refreshing = false, busyLabel = "",
                     notice = when {
                         token.get() -> "Operation cancelled"
                         success == 0 && problem != null -> "Sources unavailable: showing the last valid cache"
@@ -241,7 +240,7 @@ class CatalogViewModel : ViewModel() {
                 finishFailure(token, "CATALOG_SOURCE_MISSING", "Source no longer available")
                 return@launch
             }
-            val client = CatalogClient(UrlFetcher())
+            val client = CatalogClient(fetcher)
             val descriptor = client.fetchDescriptor(choice.manifestUrl, token)
             if (!descriptor.isOk()) {
                 finishFailure(token, descriptor.errorCode(), descriptor.errorMessage())
@@ -330,7 +329,7 @@ class CatalogViewModel : ViewModel() {
         return AtomicBoolean(false).also { operation = it }
     }
 
-    private fun loadLocalState() {
+    private fun loadLocalState(refreshAfterLoad: Boolean = false) {
         val application = app ?: return
         viewModelScope.launch(Dispatchers.IO) {
             val localMerged = linkedMapOf<String, MutableList<CatalogSourceEntry>>()
@@ -375,6 +374,7 @@ class CatalogViewModel : ViewModel() {
                     sourceCount = count
                 )
                 render()
+                if (refreshAfterLoad && !_state.value.busy) refreshSources()
             }
         }
     }
