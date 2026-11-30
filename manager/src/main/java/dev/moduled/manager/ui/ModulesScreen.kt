@@ -62,8 +62,8 @@ fun ModulesScreen(
     onOpenCatalog: () -> Unit,
     onOpenModule: (String) -> Unit,
     onOpenDiagnostics: () -> Unit = {},
-    onRestartHost: () -> Unit = {},
-    onOpenHostSettings: () -> Unit = {},
+    onApplyChanges: () -> Unit,
+    applying: Boolean,
 ) {
     val context = LocalContext.current
     val application = context.applicationContext as TModulesApplication
@@ -73,9 +73,9 @@ fun ModulesScreen(
     var showBundled by remember { mutableStateOf(false) }
     var pendingTrust by remember { mutableStateOf<ModuleRecord?>(null) }
     var showDisableAll by remember { mutableStateOf(false) }
-    var showRestartHost by remember { mutableStateOf(false) }
 
     LaunchedEffect(application) { model.attach(application) }
+    LaunchedEffect(applying) { if (!applying) model.refresh() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.installUri(context.contentResolver, uri)
     }
@@ -117,7 +117,7 @@ fun ModulesScreen(
                     ActionFlow {
                         Button(
                             onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream")) },
-                            enabled = !state.busy,
+                            enabled = !state.busy && !applying,
                         ) {
                             Icon(Icons.Default.FolderOpen, null)
                             Spacer(Modifier.width(8.dp))
@@ -130,7 +130,7 @@ fun ModulesScreen(
                                     showBundled = true
                                 }
                             },
-                            enabled = !state.busy,
+                            enabled = !state.busy && !applying,
                         ) {
                             Icon(Icons.Default.Extension, null)
                             Spacer(Modifier.width(8.dp))
@@ -138,16 +138,13 @@ fun ModulesScreen(
                         }
                     }
                     ActionFlow {
-                        TextButton(onClick = { model.applySnapshot() }, enabled = !state.busy) {
+                        FilledTonalButton(onClick = onApplyChanges, enabled = !state.busy && !applying) {
                             Icon(Icons.Default.Build, null)
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.action_apply))
-                        }
-                        TextButton(onClick = { showRestartHost = true }, enabled = !state.busy) {
-                            Text(stringResource(R.string.modules_restart_host))
+                            Text(stringResource(if (applying) R.string.apply_in_progress else R.string.apply_changes))
                         }
                         TextButton(onClick = onOpenCatalog) { Text(stringResource(R.string.screen_catalog)) }
-                        TextButton(onClick = { showDisableAll = true }, enabled = !state.busy) {
+                        TextButton(onClick = { showDisableAll = true }, enabled = !state.busy && !applying) {
                             Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.modules_disable_all), color = MaterialTheme.colorScheme.error)
@@ -188,7 +185,7 @@ fun ModulesScreen(
             ModuleRow(
                 record = record,
                 generation = state.generation,
-                busy = state.busy,
+                busy = state.busy || applying,
                 onToggle = { enabled ->
                     if (enabled && !record.state.trustConfirmed) pendingTrust = record
                     else model.setEnabled(record, enabled)
@@ -237,30 +234,6 @@ fun ModulesScreen(
             confirmButton = {
                 Button(onClick = { showDisableAll = false; model.disableAll() }) { Text(stringResource(R.string.action_ok)) }
             }
-        )
-    }
-    if (showRestartHost) {
-        AlertDialog(
-            onDismissRequest = { showRestartHost = false },
-            title = { Text(stringResource(R.string.modules_restart_host)) },
-            text = { Text(stringResource(R.string.modules_restart_note)) },
-            dismissButton = {
-                TextButton(onClick = { showRestartHost = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
-                        showRestartHost = false
-                        onOpenHostSettings()
-                    }) { Text(stringResource(R.string.modules_restart_settings)) }
-                    Button(onClick = {
-                        showRestartHost = false
-                        onRestartHost()
-                    }) { Text(stringResource(R.string.modules_restart_open)) }
-                }
-            },
         )
     }
     state.installPrompt?.let { prompt ->
@@ -341,7 +314,7 @@ private fun ModuleRow(
                     )
                     if (record.pendingApply(generation)) {
                         Text(
-                            stringResource(R.string.modules_pending_apply) + " · " + stringResource(R.string.modules_restart_host),
+                            stringResource(R.string.modules_pending_apply),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.padding(top = 4.dp),

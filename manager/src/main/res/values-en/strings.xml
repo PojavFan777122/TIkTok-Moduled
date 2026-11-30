@@ -18,7 +18,7 @@
     <string name="main_tiktok_missing">Patched TikTok is not installed</string>
     <string name="main_tiktok_missing_note">Patch the original TikTok APK with TModules, then install the patched app to use modules.</string>
     <string name="main_tiktok_installed">Patched TikTok is installed</string>
-    <string name="main_tiktok_installed_note">Manage your modules, apply changes and restart TikTok to load them.</string>
+    <string name="main_tiktok_installed_note">Manage your modules and tap Apply changes to reload TikTok.</string>
     <string name="main_tiktok_unknown">TikTok status unavailable</string>
     <string name="main_tiktok_unknown_note">The installed APK could not be checked. Open the patcher to prepare a patched TikTok APK.</string>
     <string name="main_tiktok_checking">Checking TikTok…</string>
@@ -36,9 +36,9 @@
     <string name="main_bridge_ready">Bridge ready for the patched TikTok: %1$s</string>
     <string name="main_bridge_unknown">Waiting for a patched TikTok host</string>
     <string name="main_state_unavailable">Module state unavailable</string>
-    <string name="main_snapshot_age">Snapshot: generation %1$d, age %2$s</string>
-    <string name="main_snapshot_none">No snapshot published yet</string>
-    <string name="main_snapshot_stale">Snapshot is stale (older than 24 hours): %1$s</string>
+    <string name="main_snapshot_age">Changes prepared %1$s ago</string>
+    <string name="main_snapshot_none">Tap Apply changes to load your modules</string>
+    <string name="main_snapshot_stale">Changes last prepared %1$s ago</string>
     <string name="main_modules_summary">Installed modules: %1$d, enabled: %2$d</string>
     <string name="main_pending_restart">There are changes waiting for a host restart</string>
     <string name="main_no_pending">All changes applied</string>
@@ -85,6 +85,14 @@
     <string name="patcher_error_apk_manifest">Could not read app details from the APK.</string>
     <string name="patcher_payload_missing">Platform resources (runtime DEX) are missing from this build: patching is unavailable. This is honest diagnostics, not a silent failure.</string>
     <string name="modules_install_file">Install from file</string>
+    <string name="apply_changes">Apply changes</string>
+    <string name="apply_in_progress">Applying…</string>
+    <string name="apply_starting">Restarting TikTok and checking modules…</string>
+    <string name="apply_success">Changes applied. All enabled modules loaded.</string>
+    <string name="apply_retrying">Module loading was not confirmed. Retrying when you return to the manager…</string>
+    <string name="apply_unconfirmed">Module loading could not be confirmed after retrying. Check diagnostics; older TikTok patches need the new runtime.</string>
+    <string name="apply_safe_mode">TikTok is in safe mode. Modules remain disabled until you turn off safe mode in TikTok.</string>
+    <string name="apply_prepare_failed">Could not prepare changes. Try again.</string>
     <string name="modules_disable_all">Disable all</string>
     <string name="modules_empty">No modules. Install from a file or from the catalog.</string>
     <string name="modules_state_enabled">Enabled</string>
@@ -227,7 +235,7 @@
     <string name="catalog_remove_source">Remove source</string>
     <string name="catalog_no_browser">No app can open this link</string>
     <string name="catalog_empty_title">The catalog is empty</string>
-    <string name="catalog_empty_body">Refresh the catalog on demand or add your own HTTPS source. The network is used only on explicit action.</string>
+    <string name="catalog_empty_body">Pull down to refresh, or add an HTTPS source using the Sources icon in the search field.</string>
     <string name="catalog_empty_search_title">Nothing found</string>
     <string name="catalog_empty_search_body">Try another query: search covers ID, name and description.</string>
     <string name="catalog_clear_search">Reset query</string>

@@ -106,4 +106,29 @@ public class BridgeProviderTest {
         assertEquals(1, snapshot.generation);
         assertTrue(snapshot.modules.get(0).enabled);
     }
+
+    @Test public void applyTokenAndLoadReceiptTravelThroughTheAuthenticatedBridge() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        ApplyRequestStore request = new ApplyRequestStore(app);
+        request.begin(1, app.getPackageName(), java.util.Set.of(ID));
+        request.launched(System.currentTimeMillis());
+        Bundle snapshot = resolver.call(Uri.parse("content://" + BridgeContract.AUTHORITY),
+                BridgeContract.METHOD_GET_SNAPSHOT, null, new Bundle());
+        assertEquals(request.requestId(), snapshot.getString(BridgeContract.KEY_APPLY_REQUEST));
+        Bundle receipt = new Bundle();
+        receipt.putString(BridgeContract.KEY_APPLY_REQUEST, snapshot.getString(BridgeContract.KEY_APPLY_REQUEST));
+        receipt.putLong(BridgeContract.KEY_GENERATION, snapshot.getLong(BridgeContract.KEY_GENERATION));
+        receipt.putString(BridgeContract.KEY_PROCESS_NAME, app.getPackageName());
+        receipt.putString(BridgeContract.KEY_SESSION_ID, "new-session");
+        receipt.putStringArrayList(BridgeContract.KEY_STARTED_MODULES, new java.util.ArrayList<>(java.util.List.of(ID)));
+        Bundle response = resolver.call(Uri.parse("content://" + BridgeContract.AUTHORITY),
+                BridgeContract.METHOD_REPORT_LOAD, null, receipt);
+        assertTrue(response.getBoolean(BridgeContract.KEY_OK));
+        assertEquals(ApplyRequestStore.Outcome.LOADED, request.outcome());
+        request.launched(System.currentTimeMillis());
+        response = resolver.call(Uri.parse("content://" + BridgeContract.AUTHORITY),
+                BridgeContract.METHOD_REPORT_LOAD, null, receipt);
+        assertFalse(response.getBoolean(BridgeContract.KEY_OK));
+        assertEquals(ApplyRequestStore.Outcome.WAITING, request.outcome());
+    }
 }

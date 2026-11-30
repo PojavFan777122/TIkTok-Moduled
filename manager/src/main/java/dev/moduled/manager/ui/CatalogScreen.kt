@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -36,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -102,9 +100,18 @@ fun CatalogScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = if (state.query.isNotEmpty()) {
-                { IconButton(onClick = { model.setQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.catalog_search_clear)) } }
-            } else null,
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = { model.setQuery("") }) {
+                            Icon(Icons.Default.Close, stringResource(R.string.catalog_search_clear))
+                        }
+                    }
+                    IconButton(onClick = { showSources = true }) {
+                        Icon(Icons.Default.Link, stringResource(R.string.catalog_sources))
+                    }
+                }
+            },
             placeholder = { Text(stringResource(R.string.catalog_search_hint)) },
             shape = androidx.compose.foundation.shape.CircleShape,
             colors = TextFieldDefaults.colors(
@@ -114,19 +121,6 @@ fun CatalogScreen(
                 unfocusedIndicatorColor = Color.Transparent,
             ),
         )
-        Spacer(Modifier.height(8.dp))
-        ActionFlow {
-            Button(onClick = { model.refreshSources() }, enabled = !state.busy) {
-                Icon(Icons.Default.Refresh, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(if (state.busy) R.string.catalog_refreshing else R.string.catalog_refresh))
-            }
-            OutlinedButton(onClick = { showSources = true }) {
-                Icon(Icons.Default.Link, null)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.catalog_sources))
-            }
-        }
         if (state.busy && !state.refreshing) {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.padding(end = 8.dp).width(18.dp).height(18.dp), strokeWidth = 2.dp)
@@ -155,7 +149,7 @@ fun CatalogScreen(
                 contentPadding = PaddingValues(top = ModuledSpacing.section, bottom = ModuledSpacing.section + bottomPadding)
             ) {
                 if (state.items.isEmpty()) item {
-                    CatalogEmpty(state.query.isNotBlank(), onRefresh = model::refreshSources, onClear = { model.setQuery("") })
+                    CatalogEmpty(state.query.isNotBlank(), onClear = { model.setQuery("") })
                 }
                 items(state.items, key = { it.id }) { item ->
                     CatalogItemCard(
@@ -314,15 +308,17 @@ private fun CatalogItemCard(
 }
 
 @Composable
-private fun CatalogEmpty(searching: Boolean, onRefresh: () -> Unit, onClear: () -> Unit) {
+private fun CatalogEmpty(searching: Boolean, onClear: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(ModuledSpacing.card), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.Explore, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(8.dp))
             Text(stringResource(if (searching) R.string.catalog_empty_search_title else R.string.catalog_empty_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(if (searching) R.string.catalog_empty_search_body else R.string.catalog_empty_body))
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = if (searching) onClear else onRefresh) { Text(stringResource(if (searching) R.string.catalog_clear_search else R.string.catalog_refresh)) }
+            if (searching) {
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onClear) { Text(stringResource(R.string.catalog_clear_search)) }
+            }
         }
     }
 }

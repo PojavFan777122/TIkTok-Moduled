@@ -28,6 +28,6 @@ public final class ModuleRecord {
 
     /** Изменения применятся только после публикации нового снимка и перезапуска. */
     public boolean pendingApply(long currentGeneration) {
-        return state.appliedGeneration != currentGeneration;
+        return currentGeneration <= 0 || state.appliedGeneration != currentGeneration;
     }
 }

@@ -454,7 +454,6 @@ private fun StatusCard(data: HomeData?) {
             } else {
                 stringResource(
                     R.string.main_snapshot_age,
-                    data.snapshotGeneration,
                     Formatters.humanAge(data.snapshotAgeMs),
                 )
             }

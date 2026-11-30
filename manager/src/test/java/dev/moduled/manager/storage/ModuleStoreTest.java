@@ -40,6 +40,25 @@ public class ModuleStoreTest {
         return store.install(InstallRequest.fromFile(archive).build());
     }
 
+    @Test public void changesAfterVerifiedApplyBecomePendingAgainWithoutLosingData() throws IOException {
+        File archive = TestModulePackage.buildValid(packages, "first.zip", "sample.module", "1.0", 1);
+        assertTrue(install(archive).isOk());
+        assertTrue(store.markAppliedGeneration("sample.module", 7).isOk());
+        assertFalse(store.get("sample.module").value().pendingApply(7));
+        assertTrue(store.setEnabled("sample.module", true).isOk());
+        assertTrue(store.get("sample.module").value().pendingApply(7));
+        assertTrue(store.markAppliedGeneration("sample.module", 7).isOk());
+        byte[] config = "country=JP".getBytes(StandardCharsets.UTF_8);
+        assertTrue(store.writeConfig("sample.module", config).isOk());
+        assertTrue(store.get("sample.module").value().pendingApply(7));
+        assertTrue(store.get("sample.module").value().state.enabled);
+        assertArrayEquals(config, store.readConfig("sample.module").value());
+        assertTrue(store.markAppliedGeneration("sample.module", 7).isOk());
+        assertTrue(store.install(InstallRequest.fromFile(archive).confirmReplace(true).build()).isOk());
+        assertTrue(store.get("sample.module").value().pendingApply(7));
+        assertArrayEquals(config, store.readConfig("sample.module").value());
+    }
+
     @Test
     public void officialInstallCanBeEnabledWithoutTrustWarningAndUpdatedWithoutReplacementPrompt() throws IOException {
         File first = TestModulePackage.buildValid(packages, "v1.zip", "sample.module", "1.0", 1);

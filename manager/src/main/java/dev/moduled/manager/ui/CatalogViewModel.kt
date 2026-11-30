@@ -147,7 +147,7 @@ class CatalogViewModel(private val fetcher: HttpFetcher = UrlFetcher()) : ViewMo
                     notice = when {
                         token.get() -> "Operation cancelled"
                         success == 0 && problem != null -> "Sources unavailable: showing the last valid cache"
-                        else -> "Sources refreshed: $success"
+                        else -> null
                     },
                     error = null
                 )

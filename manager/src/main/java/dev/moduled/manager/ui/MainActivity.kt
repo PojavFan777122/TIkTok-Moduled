@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -55,6 +54,9 @@ import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -94,6 +96,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.collectAsState
 import dev.moduled.manager.TModulesApplication
 import dev.moduled.manager.R
@@ -152,6 +157,26 @@ private fun ManagerApp() {
     val app = context.applicationContext as TModulesApplication
     val updater: UpdateViewModel = viewModel()
     val updateState by updater.state.collectAsState()
+    val applyChanges: ApplyChangesViewModel = viewModel()
+    val applyState by applyChanges.state.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(lifecycle, applyChanges) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            applyChanges.state.collect { state ->
+                if (state.restartRequested) applyChanges.restart { host, request ->
+                    HostRestartController.restart(context, host, request)
+                }
+            }
+        }
+    }
+    LaunchedEffect(applyState.message, lifecycle) {
+        val message = applyState.message ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snackbar.showSnackbar(message, duration = SnackbarDuration.Long)
+            applyChanges.clearMessage(message)
+        }
+    }
     LaunchedEffect(app) { updater.attach(app) }
     var themeEpoch by remember { mutableIntStateOf(0) }
     val mode = remember(themeEpoch) {
@@ -290,28 +315,13 @@ private fun ManagerApp() {
                                                     else -> ModulesScreen(
                                                         onOpenCatalog = { moduleRoute = "catalog" },
                                                         onOpenModule = { moduleId = it; moduleRoute = "detail" },
-                                                     onOpenDiagnostics = {
-                                                         tab = TopTab.SETTINGS.name
-                                                         settingsRoute = "diagnostics"
-                                                     },
-                                                     onRestartHost = {
-                                                         val result = HostRestartController.restart(context)
-                                                         Toast.makeText(
-                                                             context,
-                                                             HostRestartController.message(context, result),
-                                                             Toast.LENGTH_LONG,
-                                                         ).show()
-                                                     },
-                                                     onOpenHostSettings = {
-                                                         if (!HostRestartController.openPatchedHostSettings(context)) {
-                                                             Toast.makeText(
-                                                                 context,
-                                                                 R.string.modules_restart_not_installed,
-                                                                 Toast.LENGTH_LONG,
-                                                             ).show()
-                                                         }
-                                                     },
-                                                 )
+                                                        onOpenDiagnostics = {
+                                                            tab = TopTab.SETTINGS.name
+                                                            settingsRoute = "diagnostics"
+                                                        },
+                                                        onApplyChanges = applyChanges::apply,
+                                                        applying = applyState.busy,
+                                                    )
                                                 }
                                                 TopTab.PATCHER -> PatcherScreen()
                                                 TopTab.SETTINGS -> when (screen.route) {
@@ -347,6 +357,12 @@ private fun ManagerApp() {
                                 )
                             }
                         }
+                        SnackbarHost(
+                            hostState = snackbar,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                                .padding(horizontal = ModuledSpacing.screen)
+                                .padding(bottom = bottomClearance),
+                        )
                     }
                 }
             }

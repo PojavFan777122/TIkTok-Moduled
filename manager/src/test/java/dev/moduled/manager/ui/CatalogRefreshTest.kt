@@ -52,6 +52,7 @@ class CatalogRefreshTest {
         model.attach(app)
         await { transport.calls.get() == 1 && model.state.value.items.size == 1 && !model.state.value.busy }
         assertEquals("Fresh module", model.state.value.items.single().name)
+        assertNull(model.state.value.notice)
         transport.offline = true
         model.attach(app)
         await { transport.calls.get() == 2 && !model.state.value.busy }
@@ -86,7 +87,7 @@ class CatalogRefreshTest {
         val transport = Transport()
         val model = CatalogViewModel(transport)
         model.attach(app)
-        await { model.state.value.notice != null && !model.state.value.busy }
+        await { model.state.value.sources.size == 1 && !model.state.value.sources.single().enabled && !model.state.value.busy }
         assertEquals(0, transport.calls.get())
         assertFalse(model.state.value.refreshing)
     }

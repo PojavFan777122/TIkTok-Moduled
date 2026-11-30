@@ -152,6 +152,7 @@ public final class ModuleStore {
             Files.write(staging.resolve(CONFIG_FILE), configBytes);
 
             ModuleState state = previousState != null ? previousState.copy() : new ModuleState();
+            state.appliedGeneration = 0;
             state.origin = request.origin;
             state.sourceUrl = request.sourceUrl;
             state.archiveSha256 = actualArchiveHash;
@@ -381,6 +382,7 @@ public final class ModuleStore {
         if (state == null) {
             return Result.fail("MODULE_NOT_FOUND", "Module not installed: " + moduleId);
         }
+        if (state.enabled != enabled) state.appliedGeneration = 0;
         state.enabled = enabled;
         return AtomicFile.write(dir.value().resolve(STATE_FILE), ModuleState.encodeBytes(state));
     }
@@ -486,6 +488,12 @@ public final class ModuleStore {
         Result<Void> valid = ConfigValidator.validate(data);
         if (!valid.isOk()) {
             return Result.fail(valid.errorCode(), valid.errorMessage());
+        }
+        ModuleState state = readState(dir.value());
+        if (state != null) {
+            state.appliedGeneration = 0;
+            Result<Void> invalidated = AtomicFile.write(dir.value().resolve(STATE_FILE), ModuleState.encodeBytes(state));
+            if (!invalidated.isOk()) return invalidated;
         }
         return AtomicFile.write(dir.value().resolve(CONFIG_FILE), ConfigValidator.preserve(data));
     }

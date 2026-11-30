@@ -214,33 +214,6 @@ class ModulesViewModel : ViewModel() {
         _state.value = _state.value.copy(installPrompt = null)
     }
 
-    fun applySnapshot() {
-        val application = app ?: return
-        if (_state.value.busy) return
-        _state.value = _state.value.copy(busy = true, error = null)
-        viewModelScope.launch(Dispatchers.IO) {
-            val modules = ModuleStore(application.modulesRoot())
-            val snapshots = SnapshotStore(application.storageRoot())
-            val next = snapshots.buildNext(modules)
-            val published = if (next.isOk()) snapshots.publish(next.value())
-            else Result.fail<Long>(next.errorCode(), next.errorMessage())
-            withContext(Dispatchers.Main.immediate) {
-                if (published.isOk()) {
-                    _state.value = _state.value.copy(
-                        generation = published.value(), busy = false,
-                        message = "Snapshot generation ${published.value()} published. Restart the host."
-                    )
-                    refresh()
-                } else {
-                    _state.value = _state.value.copy(
-                        busy = false,
-                        error = "${published.errorCode()}: ${published.errorMessage()}"
-                    )
-                }
-            }
-        }
-    }
-
     private suspend fun finishOperation(result: Result<Void>, message: String?) {
         withContext(Dispatchers.Main.immediate) {
             _state.value = _state.value.copy(
