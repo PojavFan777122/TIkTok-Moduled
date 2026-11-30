@@ -5,6 +5,7 @@ import dev.moduled.manager.TModulesApplication
 import dev.moduled.manager.repo.HttpFetcher
 import dev.moduled.manager.repo.OfficialRepository
 import dev.moduled.manager.storage.RepositoryStore
+import dev.moduled.manager.storage.SettingsStore
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -90,5 +91,21 @@ class CatalogRefreshTest {
         await { model.state.value.sources.size == 1 && !model.state.value.sources.single().enabled && !model.state.value.busy }
         assertEquals(0, transport.calls.get())
         assertFalse(model.state.value.refreshing)
+    }
+
+    @Test fun disablingAutomaticRefreshStillAllowsManualRefreshAndKeepsCachedItems() {
+        val app = RuntimeEnvironment.getApplication() as TModulesApplication
+        app.settings().setBoolean(SettingsStore.KEY_AUTO_REFRESH_CATALOG, false)
+        val transport = Transport()
+        val model = CatalogViewModel(transport)
+        model.attach(app)
+        await { model.state.value.sources.size == 1 && !model.state.value.busy }
+        assertEquals(0, transport.calls.get())
+        model.refreshSources()
+        await { transport.calls.get() == 1 && model.state.value.items.size == 1 && !model.state.value.busy }
+        model.attach(app)
+        await { model.state.value.sources.size == 1 && !model.state.value.busy }
+        assertEquals(1, transport.calls.get())
+        assertEquals("Fresh module", model.state.value.items.single().name)
     }
 }

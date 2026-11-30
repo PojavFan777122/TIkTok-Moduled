@@ -114,8 +114,7 @@ public final class BridgeSnapshotSource implements SnapshotSource {
                             + (System.currentTimeMillis() - snapshot.createdWallMs) + " ms)");
         }
         return Result.ok(new SnapshotData(snapshot, modules, stale,
-                System.currentTimeMillis(), "bridge:" + BridgeContract.AUTHORITY, safeMode,
-                response.getString(BridgeContract.KEY_APPLY_REQUEST)));
+                System.currentTimeMillis(), "bridge:" + BridgeContract.AUTHORITY, safeMode));
     }
 
     private Result<ResolvedModule> prepare(Snapshot.ModuleEntry entry, long generation) {

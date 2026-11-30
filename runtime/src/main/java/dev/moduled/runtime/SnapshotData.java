@@ -19,22 +19,15 @@ public final class SnapshotData {
     public final long fetchedWallMs;
     public final String origin;
     public final boolean safeMode;
-    public final String applyRequest;
 
     public SnapshotData(Snapshot snapshot, List<ResolvedModule> modules, boolean stale,
                         long fetchedWallMs, String origin, boolean safeMode) {
-        this(snapshot, modules, stale, fetchedWallMs, origin, safeMode, null);
-    }
-
-    public SnapshotData(Snapshot snapshot, List<ResolvedModule> modules, boolean stale,
-                        long fetchedWallMs, String origin, boolean safeMode, String applyRequest) {
         this.snapshot = snapshot;
         this.modules = Collections.unmodifiableList(modules);
         this.stale = stale;
         this.fetchedWallMs = fetchedWallMs;
         this.origin = origin;
         this.safeMode = safeMode;
-        this.applyRequest = applyRequest;
     }
 
     public long ageMs(long nowWallMs) {

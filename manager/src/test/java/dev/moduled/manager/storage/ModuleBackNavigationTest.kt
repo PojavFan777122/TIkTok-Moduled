@@ -7,6 +7,7 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
 import dev.moduled.manager.R
 import dev.moduled.manager.TModulesApplication
 import dev.moduled.manager.ui.MainActivity
@@ -73,11 +74,14 @@ class ModuleBackNavigationTest {
     private fun click(label: String) {
         var node: SemanticsNode? = null
         await {
-            node = nodes().firstOrNull { node ->
+            val matches = nodes().filter { node ->
                 node.config.contains(SemanticsActions.OnClick) && (
                     node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == label } ||
                         node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.contains(label))
             }
+            // Start-screen choices can share labels with the navigation tabs.
+            node = matches.firstOrNull { it.config.contains(SemanticsProperties.Role) && it.config[SemanticsProperties.Role] == Role.Tab }
+                ?: matches.firstOrNull()
             node != null
         }
         assertTrue(node!!.config[SemanticsActions.OnClick].action!!.invoke())
@@ -140,5 +144,26 @@ class ModuleBackNavigationTest {
         settle()
         await { texts().contains(activity.getString(R.string.modules_install_file)) }
         assertFalse(activity.isFinishing)
+        selectStartScreenAndOpenNewSession()
+    }
+
+    private fun selectStartScreenAndOpenNewSession() {
+        click(activity.getString(R.string.screen_settings))
+        await { texts().contains(activity.getString(R.string.settings_start_screen)) }
+        val label = activity.getString(R.string.screen_modules)
+        val choice = nodes().first { node ->
+            node.config.contains(SemanticsProperties.Role) && node.config[SemanticsProperties.Role] == Role.RadioButton &&
+                node.config.contains(SemanticsActions.OnClick) &&
+                flatten(node).any { child -> child.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == label } }
+        }
+        assertTrue(choice.config[SemanticsActions.OnClick].action!!.invoke())
+        settle()
+        val app = RuntimeEnvironment.getApplication() as TModulesApplication
+        assertTrue(app.settings().startScreen() == SettingsStore.StartScreen.MODULES)
+        assertTrue(texts().contains(activity.getString(R.string.settings_theme)))
+        controller.pause().stop().destroy()
+        controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        activity = controller.get()
+        await { texts().contains(activity.getString(R.string.modules_install_file)) }
     }
 }

@@ -29,7 +29,6 @@ public final class BridgeContract {
     public static final String METHOD_REQUEST_RESTART = "requestRestart";
     public static final String METHOD_RESET_SAFE_MODE = "resetSafeMode";
     public static final String METHOD_GET_MODULE_STATE = "getModuleState";
-    public static final String METHOD_REPORT_LOAD = "reportLoad";
 
     /** Пути файлов для ContentProvider#openFile. */
     public static final String PATH_DEX = "dex";
@@ -52,9 +51,6 @@ public final class BridgeContract {
     public static final String KEY_REASON = "reason";
     public static final String KEY_RUNTIME_VERSION = "runtimeVersion";
     public static final String KEY_PROCESS_NAME = "processName";
-    public static final String KEY_APPLY_REQUEST = "applyRequest";
-    public static final String KEY_SESSION_ID = "sessionId";
-    public static final String KEY_STARTED_MODULES = "startedModules";
 
     /** Ограничение одного Binder-payload: метаданные, не файлы. */
     public static final int MAX_METADATA_BYTES = 512 * 1024;

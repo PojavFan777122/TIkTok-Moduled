@@ -6,7 +6,7 @@ public final class RuntimeVersion {
     }
 
     /** Версия runtime-компонента. */
-    public static final String VERSION = "1.0.1";
+    public static final String VERSION = "1.0.2";
 
     /** Версия контракта SDK, которую runtime реализует. */
     public static final int API_VERSION = dev.moduled.api.ModuleContext.API_VERSION;

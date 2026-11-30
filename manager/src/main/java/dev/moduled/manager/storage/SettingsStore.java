@@ -22,6 +22,12 @@ public final class SettingsStore {
     public static final String KEY_LOG_PRIVACY = "logPrivacy";
     public static final String KEY_FIRST_RUN_SHOWN = "firstRunShown";
     public static final String KEY_LAST_CATALOG_UPDATE = "lastCatalogUpdateMs";
+    public static final String KEY_AUTO_CHECK_UPDATES = "autoCheckUpdates";
+    public static final String KEY_AUTO_REFRESH_CATALOG = "autoRefreshCatalog";
+    public static final String KEY_RESTART_AFTER_APPLY = "restartAfterApply";
+    public static final String KEY_START_SCREEN = "startScreen";
+
+    public enum StartScreen { HOME, MODULES, PATCHER }
 
     /** Уровень приватности журнала (§22). */
     public enum LogPrivacy {
@@ -58,12 +64,12 @@ public final class SettingsStore {
         }
     }
 
-    public String getString(String key, String fallback) {
+    public synchronized String getString(String key, String fallback) {
         String value = values.get(key);
         return value != null ? value : fallback;
     }
 
-    public boolean getBoolean(String key, boolean fallback) {
+    public synchronized boolean getBoolean(String key, boolean fallback) {
         String value = values.get(key);
         if (value == null) {
             return fallback;
@@ -71,7 +77,7 @@ public final class SettingsStore {
         return "true".equals(value);
     }
 
-    public long getLong(String key, long fallback) {
+    public synchronized long getLong(String key, long fallback) {
         String value = values.get(key);
         if (value == null) {
             return fallback;
@@ -83,9 +89,15 @@ public final class SettingsStore {
         }
     }
 
-    public Result<Void> setString(String key, String value) {
+    public synchronized Result<Void> setString(String key, String value) {
+        String previous = values.get(key);
         values.put(key, value != null ? value : "");
-        return flush();
+        Result<Void> result = flush();
+        if (!result.isOk()) {
+            if (previous == null) values.remove(key);
+            else values.put(key, previous);
+        }
+        return result;
     }
 
     public Result<Void> setBoolean(String key, boolean value) {
@@ -123,5 +135,17 @@ public final class SettingsStore {
      */
     public boolean autoCopyCrashReport() {
         return getBoolean(KEY_AUTO_COPY_CRASH, false);
+    }
+
+    public boolean autoCheckUpdates() { return getBoolean(KEY_AUTO_CHECK_UPDATES, true); }
+    public boolean autoRefreshCatalog() { return getBoolean(KEY_AUTO_REFRESH_CATALOG, true); }
+    public boolean restartAfterApply() { return getBoolean(KEY_RESTART_AFTER_APPLY, true); }
+
+    public StartScreen startScreen() {
+        try {
+            return StartScreen.valueOf(getString(KEY_START_SCREEN, StartScreen.HOME.name()));
+        } catch (IllegalArgumentException error) {
+            return StartScreen.HOME;
+        }
     }
 }

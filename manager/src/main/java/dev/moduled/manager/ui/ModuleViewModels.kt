@@ -44,6 +44,7 @@ class ModulesViewModel : ViewModel() {
     private var app: TModulesApplication? = null
     private var pendingLocalArchive: File? = null
     private var pendingBundledAsset: String? = null
+    private var refreshAgain = false
 
     fun attach(application: TModulesApplication) {
         if (app == null) app = application
@@ -61,7 +62,10 @@ class ModulesViewModel : ViewModel() {
 
     fun refresh() {
         val application = app ?: return
-        if (_state.value.loading) return
+        if (_state.value.loading) {
+            refreshAgain = true
+            return
+        }
         _state.value = _state.value.copy(loading = true, error = null)
         viewModelScope.launch(Dispatchers.IO) {
             val store = ModuleStore(application.modulesRoot())
@@ -80,6 +84,10 @@ class ModulesViewModel : ViewModel() {
                         records = emptyList(), generation = generation, loading = false,
                         error = "${records.errorCode()}: ${records.errorMessage()}"
                     )
+                }
+                if (refreshAgain) {
+                    refreshAgain = false
+                    refresh()
                 }
             }
         }

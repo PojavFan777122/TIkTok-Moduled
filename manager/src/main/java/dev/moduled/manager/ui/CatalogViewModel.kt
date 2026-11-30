@@ -93,8 +93,7 @@ class CatalogViewModel(private val fetcher: HttpFetcher = UrlFetcher()) : ViewMo
 
     fun attach(application: TModulesApplication) {
         app = application
-        // Every entry shows the cache immediately, then refreshes enabled sources.
-        loadLocalState(refreshAfterLoad = true)
+        loadLocalState(refreshAfterLoad = application.settings().autoRefreshCatalog())
     }
 
     fun setQuery(query: String) {

@@ -2,17 +2,15 @@ package dev.moduled.manager.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dev.moduled.manager.R
 import dev.moduled.manager.TModulesApplication
-import dev.moduled.manager.storage.ApplyRequestStore
 import dev.moduled.manager.storage.ModuleStore
 import dev.moduled.manager.storage.SnapshotStore
 import java.io.IOException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -24,19 +22,18 @@ data class ApplyChangesState(
     val message: String? = null,
 )
 
-/** One activity-scoped operation survives navigation, rotation and manager process recreation. */
-class ApplyChangesViewModel(application: Application) : AndroidViewModel(application) {
+/** Publishes changes and optionally launches TikTok once; no runtime acknowledgement. */
+class ApplyChangesViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
     private val app = application as TModulesApplication
-    private val requests = ApplyRequestStore(app)
-    private val mutableState = MutableStateFlow(ApplyChangesState(busy = requests.pending()))
+    private val mutableState = MutableStateFlow(ApplyChangesState(
+        busy = saved.get<String>("host") != null,
+        restartRequested = saved.get<String>("host") != null,
+    ))
     val state = mutableState.asStateFlow()
-    private var monitor: Job? = null
 
     init {
-        if (requests.pending()) {
-            if (requests.attempts() == 0) mutableState.value = mutableState.value.copy(restartRequested = true)
-            else watch()
-        }
+        // An interrupted 1.0.1 verification must never resume after updating.
+        app.getSharedPreferences("apply-changes", 0).edit().clear().apply()
     }
 
     fun apply() {
@@ -44,107 +41,65 @@ class ApplyChangesViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = ApplyChangesState(busy = true)
         viewModelScope.launch {
             try {
-                val host = withContext(Dispatchers.IO) { PatchedTikTokStatus.findPatchedPackage(app) }
-                    ?: throw IOException(app.getString(R.string.modules_restart_not_installed))
-                withContext(Dispatchers.IO) {
+                val restart = app.settings().restartAfterApply()
+                val host = if (restart) withContext(Dispatchers.IO) {
+                    PatchedTikTokStatus.findPatchedPackage(app)
+                        ?: throw IOException(app.getString(R.string.modules_restart_not_installed))
+                } else null
+                val generation = withContext(Dispatchers.IO) {
+                    val modules = ModuleStore(app.modulesRoot())
                     val snapshots = SnapshotStore(app.storageRoot())
-                    val next = snapshots.buildNext(ModuleStore(app.modulesRoot()))
+                    val next = snapshots.buildNext(modules)
                     if (!next.isOk) throw IOException(app.getString(R.string.apply_prepare_failed))
                     val published = snapshots.publish(next.value())
                     if (!published.isOk) throw IOException(app.getString(R.string.apply_prepare_failed))
-                    requests.begin(published.value(), host,
-                        next.value().activeSortedById().map { it.id }.toSet())
+                    for (entry in next.value().modules) {
+                        val current = modules.get(entry.id)
+                        if (!current.isOk) continue
+                        val record = current.value()
+                        if (record.state.enabled == entry.enabled && record.manifest.versionCode == entry.versionCode &&
+                            record.dexSha256 == entry.dexSha256 && record.configSha256 == entry.configSha256) {
+                            if (!modules.markAppliedGeneration(entry.id, published.value()).isOk) {
+                                throw IOException(app.getString(R.string.apply_prepare_failed))
+                            }
+                        }
+                    }
+                    published.value()
                 }
-                mutableState.value = ApplyChangesState(busy = true, restartRequested = true,
-                    message = app.getString(R.string.apply_starting))
-            } catch (error: IOException) {
-                mutableState.value = ApplyChangesState(message = error.message)
+                if (host == null) {
+                    mutableState.value = ApplyChangesState(message = app.getString(R.string.apply_saved))
+                } else {
+                    saved["generation"] = generation
+                    saved["host"] = host
+                    mutableState.value = ApplyChangesState(busy = true, restartRequested = true)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value = ApplyChangesState(message = error.message ?: app.getString(R.string.apply_prepare_failed))
             }
         }
     }
 
-    /** Called only while the manager is resumed: Android forbids background activity launches. */
-    suspend fun restart(launch: (String, String) -> HostRestartController.Result) {
+    /** Called only while the manager is resumed. Consume the action before leaving the Activity. */
+    fun restart(launch: (String, Long) -> HostRestartController.Result) {
         if (!state.value.restartRequested) return
-        mutableState.value = state.value.copy(restartRequested = false)
-        try {
-            // A receipt may have arrived while waiting for the manager to return to foreground.
-            val outcome = withContext(Dispatchers.IO) { requests.outcome() }
-            if (outcome == ApplyRequestStore.Outcome.LOADED || outcome == ApplyRequestStore.Outcome.SAFE_MODE) {
-                complete(if (outcome == ApplyRequestStore.Outcome.LOADED) R.string.apply_success else R.string.apply_safe_mode)
-                return
-            }
-            withContext(Dispatchers.IO) { requests.launched(System.currentTimeMillis()) }
-            val result = launch(requests.host(), requests.requestId())
-            if (result.status != HostRestartController.Status.LAUNCHED) {
-                finish(HostRestartController.message(app, result))
-            } else watch()
-        } catch (cancelled: CancellationException) {
-            // The Activity may pause during disk I/O, before it can launch TikTok.
-            if (requests.pending()) {
-                if (requests.attempts() == 0) mutableState.value = state.value.copy(restartRequested = true)
-                else watch()
-            }
-            throw cancelled
-        } catch (_: IOException) {
-            finish(app.getString(R.string.apply_prepare_failed))
+        val host = saved.get<String>("host") ?: return
+        val generation = saved.get<Long>("generation") ?: 0L
+        saved.remove<String>("host")
+        saved.remove<Long>("generation")
+        mutableState.value = ApplyChangesState(busy = true)
+        val message = try {
+            val result = launch(host, generation)
+            if (result.status == HostRestartController.Status.LAUNCHED) app.getString(R.string.apply_restart_requested)
+            else HostRestartController.message(app, result)
+        } catch (error: RuntimeException) {
+            app.getString(R.string.modules_restart_failed, error.message.orEmpty())
         }
+        mutableState.value = ApplyChangesState(message = message)
     }
 
     fun clearMessage(message: String) {
         if (state.value.message == message) mutableState.value = state.value.copy(message = null)
-    }
-
-    private fun watch() {
-        monitor?.cancel()
-        monitor = viewModelScope.launch {
-            while (requests.pending()) {
-                val outcome = withContext(Dispatchers.IO) { requests.outcome() }
-                when (outcome) {
-                    ApplyRequestStore.Outcome.LOADED -> { complete(R.string.apply_success); return@launch }
-                    ApplyRequestStore.Outcome.SAFE_MODE -> { complete(R.string.apply_safe_mode); return@launch }
-                    else -> Unit
-                }
-                val elapsed = System.currentTimeMillis() - requests.requestedAt()
-                if (outcome == ApplyRequestStore.Outcome.FAILED || elapsed >= VERIFY_TIMEOUT_MS || elapsed < 0) {
-                    if (requests.attempts() < MAX_ATTEMPTS) {
-                        mutableState.value = state.value.copy(restartRequested = true,
-                            message = app.getString(R.string.apply_retrying))
-                    } else complete(R.string.apply_unconfirmed)
-                    return@launch
-                }
-                delay(500)
-            }
-        }
-    }
-
-    private suspend fun complete(message: Int) {
-        if (message == R.string.apply_success) withContext(Dispatchers.IO) {
-            val active = SnapshotStore(app.storageRoot()).active()
-            if (active.isOk && active.value().generation == requests.generation()) {
-                val store = ModuleStore(app.modulesRoot())
-                for (entry in active.value().modules) {
-                    val current = store.get(entry.id)
-                    if (current.isOk) {
-                        val record = current.value()
-                        if (record.state.enabled == entry.enabled && record.manifest.versionCode == entry.versionCode &&
-                            record.dexSha256 == entry.dexSha256 && record.configSha256 == entry.configSha256) {
-                            store.markAppliedGeneration(entry.id, requests.generation())
-                        }
-                    }
-                }
-            }
-        }
-        finish(app.getString(message))
-    }
-
-    private suspend fun finish(message: String) {
-        val saved = withContext(Dispatchers.IO) { runCatching { requests.finish() }.isSuccess }
-        mutableState.value = ApplyChangesState(message = if (saved) message else app.getString(R.string.apply_prepare_failed))
-    }
-
-    companion object {
-        const val VERIFY_TIMEOUT_MS = 30_000L
-        const val MAX_ATTEMPTS = 2
     }
 }

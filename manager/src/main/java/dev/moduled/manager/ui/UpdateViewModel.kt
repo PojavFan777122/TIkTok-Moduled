@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.moduled.manager.TModulesApplication
 import dev.moduled.manager.repo.UrlFetcher
+import dev.moduled.manager.repo.HttpFetcher
 import dev.moduled.manager.update.UpdateApkVerifier
 import dev.moduled.manager.update.UpdateClient
 import java.io.File
@@ -36,7 +37,7 @@ data class UpdateUiState(
 }
 
 /** Activity-scoped: checking/downloading and the update prompt survive navigation/rotation. */
-class UpdateViewModel : ViewModel() {
+class UpdateViewModel(private val fetcher: HttpFetcher = UrlFetcher()) : ViewModel() {
     private val mutableState = MutableStateFlow(UpdateUiState())
     val state = mutableState.asStateFlow()
     private val installIntents = Channel<Intent>(Channel.BUFFERED)
@@ -61,11 +62,12 @@ class UpdateViewModel : ViewModel() {
 
     fun check(automatic: Boolean = false) {
         if (app == null || state.value.busy) return
+        if (automatic && !requireNotNull(app).settings().autoCheckUpdates()) return
         mutableState.value = state.value.copy(checking = true, error = null)
         val operation = AtomicBoolean(false).also { token.set(true); token = it }
         viewModelScope.launch {
             try {
-                val release = withContext(Dispatchers.IO) { UpdateClient(UrlFetcher()).check(installedCode, operation) }
+                val release = withContext(Dispatchers.IO) { UpdateClient(fetcher).check(installedCode, operation) }
                 if (operation.get()) return@launch
                 preferences().edit().putLong("lastSuccessfulCheck", System.currentTimeMillis()).apply()
                 // A different release invalidates the previously verified download.
@@ -95,7 +97,7 @@ class UpdateViewModel : ViewModel() {
             var downloaded: File? = null
             try {
                 downloaded = withContext(Dispatchers.IO) {
-                    UpdateClient(UrlFetcher()).download(
+                    UpdateClient(fetcher).download(
                         release, File(application.cacheDir, "updates"), operation,
                     ).also {
                         try { UpdateApkVerifier.verify(application, it, release) }

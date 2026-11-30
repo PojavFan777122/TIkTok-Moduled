@@ -25,6 +25,10 @@ public class SettingsStoreTest {
         assertFalse("Автокопирование логов по умолчанию выключено",
                 settings.autoCopyCrashReport());
         assertEquals(SettingsStore.LogPrivacy.MINIMAL, settings.logPrivacy());
+        assertTrue(settings.autoCheckUpdates());
+        assertTrue(settings.autoRefreshCatalog());
+        assertTrue(settings.restartAfterApply());
+        assertEquals(SettingsStore.StartScreen.HOME, settings.startScreen());
     }
 
     @Test
@@ -35,12 +39,20 @@ public class SettingsStoreTest {
         assertTrue(settings.setBoolean(SettingsStore.KEY_AUTO_COPY_CRASH, true).isOk());
         assertTrue(settings.setLogPrivacy(SettingsStore.LogPrivacy.VERBOSE).isOk());
         assertTrue(settings.setLong(SettingsStore.KEY_LAST_CATALOG_UPDATE, 12345L).isOk());
+        assertTrue(settings.setBoolean(SettingsStore.KEY_AUTO_CHECK_UPDATES, false).isOk());
+        assertTrue(settings.setBoolean(SettingsStore.KEY_AUTO_REFRESH_CATALOG, false).isOk());
+        assertTrue(settings.setBoolean(SettingsStore.KEY_RESTART_AFTER_APPLY, false).isOk());
+        assertTrue(settings.setString(SettingsStore.KEY_START_SCREEN, "MODULES").isOk());
 
         SettingsStore reloaded = new SettingsStore(file);
         assertEquals("DARK", reloaded.getString(SettingsStore.KEY_THEME, "SYSTEM"));
         assertTrue(reloaded.autoCopyCrashReport());
         assertEquals(SettingsStore.LogPrivacy.VERBOSE, reloaded.logPrivacy());
         assertEquals(12345L, reloaded.getLong(SettingsStore.KEY_LAST_CATALOG_UPDATE, 0));
+        assertFalse(reloaded.autoCheckUpdates());
+        assertFalse(reloaded.autoRefreshCatalog());
+        assertFalse(reloaded.restartAfterApply());
+        assertEquals(SettingsStore.StartScreen.MODULES, reloaded.startScreen());
     }
 
     @Test
@@ -61,5 +73,16 @@ public class SettingsStoreTest {
         SettingsStore settings = new SettingsStore(file);
         assertTrue(settings.setString("note", "первая\nвторая").isOk());
         assertEquals("первая вторая", new SettingsStore(file).getString("note", ""));
+    }
+
+    @Test public void unsupportedStartScreenFallsBackAndFailedWriteDoesNotChangeLiveSettings() throws IOException {
+        File file = tmp.newFile("settings");
+        Files.write(file.toPath(), "startScreen=UNKNOWN\n".getBytes(StandardCharsets.UTF_8));
+        SettingsStore settings = new SettingsStore(file);
+        assertEquals(SettingsStore.StartScreen.HOME, settings.startScreen());
+        File blocker = tmp.newFile("blocked-parent");
+        SettingsStore blocked = new SettingsStore(new File(blocker, "settings"));
+        assertFalse(blocked.setBoolean(SettingsStore.KEY_AUTO_CHECK_UPDATES, false).isOk());
+        assertTrue(blocked.autoCheckUpdates());
     }
 }

@@ -157,10 +157,6 @@ public final class RuntimeBootstrap {
                         + moduleStates.size());
 
         this.diagnostics = buildDiagnostics(elapsed);
-        if (options.mainProcess) {
-            LoadReporter.report(options.hostContext, data, moduleStates, log.sessionId(),
-                    options.processName, safeMode);
-        }
     }
 
     /** CR-06: учет подтверждённых сбоев из истории выходов процесса. */

@@ -164,8 +164,8 @@ private fun ManagerApp() {
     LaunchedEffect(lifecycle, applyChanges) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             applyChanges.state.collect { state ->
-                if (state.restartRequested) applyChanges.restart { host, request ->
-                    HostRestartController.restart(context, host, request)
+                 if (state.restartRequested) applyChanges.restart { host, generation ->
+                     HostRestartController.restart(context, host, generation)
                 }
             }
         }
@@ -182,7 +182,7 @@ private fun ManagerApp() {
     val mode = remember(themeEpoch) {
         ThemeMode.fromStorage(app.settings().getString(SettingsStore.KEY_THEME, ThemeMode.SYSTEM.name))
     }
-    var tab by rememberSaveable { mutableStateOf(TopTab.HOME.name) }
+    var tab by rememberSaveable { mutableStateOf(app.settings().startScreen().name) }
     var moduleRoute by rememberSaveable { mutableStateOf("list") }
     var moduleId by rememberSaveable { mutableStateOf("") }
     var settingsRoute by rememberSaveable { mutableStateOf("settings") }

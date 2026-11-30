@@ -73,6 +73,17 @@ fun SettingsScreen(
     }
     var privacy by remember { mutableStateOf(settings.logPrivacy()) }
     var autoCopy by remember { mutableStateOf(settings.autoCopyCrashReport()) }
+    var autoUpdates by remember { mutableStateOf(settings.autoCheckUpdates()) }
+    var autoCatalog by remember { mutableStateOf(settings.autoRefreshCatalog()) }
+    var restartAfterApply by remember { mutableStateOf(settings.restartAfterApply()) }
+    var startScreen by remember { mutableStateOf(settings.startScreen()) }
+    var saveError by remember { mutableStateOf(false) }
+
+    fun saveToggle(key: String, enabled: Boolean, update: (Boolean) -> Unit) {
+        val result = settings.setBoolean(key, enabled)
+        saveError = !result.isOk
+        if (result.isOk) update(enabled)
+    }
 
     Column(
         modifier = Modifier
@@ -80,6 +91,7 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState()),
     ) {
         ScreenColumn {
+            if (saveError) MessageCard(stringResource(R.string.settings_save_failed), true)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
@@ -90,7 +102,6 @@ fun SettingsScreen(
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
                 Column(Modifier.padding(horizontal = ModuledSpacing.card)) {
-                    Text(stringResource(R.string.update_auto_check_note), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = onCheckUpdates, enabled = !updateState.busy) {
                         Text(stringResource(if (updateState.checking) R.string.update_checking else R.string.update_check))
                     }
@@ -134,6 +145,52 @@ fun SettingsScreen(
                     }
                 }
                 SupportingText(stringResource(R.string.settings_theme_note))
+            }
+
+            InfoCard(title = stringResource(R.string.settings_network)) {
+                SettingToggle(
+                    title = stringResource(R.string.settings_auto_updates),
+                    supporting = stringResource(R.string.update_auto_check_note),
+                    checked = autoUpdates,
+                    onChange = { saveToggle(SettingsStore.KEY_AUTO_CHECK_UPDATES, it) { autoUpdates = it } },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingToggle(
+                    title = stringResource(R.string.settings_auto_catalog),
+                    supporting = stringResource(R.string.settings_auto_catalog_note),
+                    checked = autoCatalog,
+                    onChange = { saveToggle(SettingsStore.KEY_AUTO_REFRESH_CATALOG, it) { autoCatalog = it } },
+                )
+            }
+
+            InfoCard(title = stringResource(R.string.settings_apply)) {
+                SettingToggle(
+                    title = stringResource(R.string.settings_restart_after_apply),
+                    supporting = stringResource(R.string.settings_restart_after_apply_note),
+                    checked = restartAfterApply,
+                    onChange = { saveToggle(SettingsStore.KEY_RESTART_AFTER_APPLY, it) { restartAfterApply = it } },
+                )
+            }
+
+            InfoCard(title = stringResource(R.string.settings_start_screen)) {
+                Column(Modifier.selectableGroup()) {
+                    listOf(
+                        SettingsStore.StartScreen.HOME to R.string.screen_main,
+                        SettingsStore.StartScreen.MODULES to R.string.screen_modules,
+                        SettingsStore.StartScreen.PATCHER to R.string.screen_patcher,
+                    ).forEach { (screen, label) ->
+                        SettingChoice(
+                            label = stringResource(label),
+                            selected = startScreen == screen,
+                            onClick = {
+                                val result = settings.setString(SettingsStore.KEY_START_SCREEN, screen.name)
+                                saveError = !result.isOk
+                                if (result.isOk) startScreen = screen
+                            },
+                        )
+                    }
+                }
+                SupportingText(stringResource(R.string.settings_start_screen_note))
             }
 
             InfoCard(
@@ -209,6 +266,23 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingToggle(title: String, supporting: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            SupportingText(supporting)
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

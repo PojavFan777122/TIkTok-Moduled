@@ -23,18 +23,18 @@ public final class RestartActivity extends Activity {
         super.onResume();
         if (isFinishing() || requested) return;
         requested = true;
-        String request = getIntent().getStringExtra(dev.moduled.core.BridgeContract.KEY_APPLY_REQUEST);
+        long generation = getIntent().getLongExtra(dev.moduled.core.BridgeContract.KEY_GENERATION, 0L);
         RuntimeBootstrap runtime = RuntimeBootstrap.get();
         if (runtime == null) {
-            if (request == null) {
+            if (generation <= 0) {
                 Toast.makeText(this, "Runtime unavailable. Close TikTok and open it again.", Toast.LENGTH_LONG).show();
             }
             finish();
             return;
         }
         SnapshotData current = runtime.snapshotData();
-        if (request != null && current != null && request.equals(current.applyRequest)) {
-            // A cold launch has already loaded this request and reported its result.
+        if (generation > 0 && current != null && !current.stale && generation == current.snapshot.generation) {
+            // A cold launch already read these changes; avoid an unnecessary second launch.
             finish();
             try {
                 android.content.Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
@@ -46,7 +46,7 @@ public final class RestartActivity extends Activity {
             return;
         }
         RestartResult result = runtime.restartCoordinator().requestManualRestart("Apply module changes");
-        if (request == null) Toast.makeText(this, result.message(), Toast.LENGTH_LONG).show();
+        if (generation <= 0) Toast.makeText(this, result.message(), Toast.LENGTH_LONG).show();
         finish();
     }
 }

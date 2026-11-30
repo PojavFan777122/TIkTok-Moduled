@@ -35,17 +35,17 @@ public final class HostRestartController {
      */
     public static Result restart(Context context) {
         String packageName = PatchedTikTokStatus.findPatchedPackage(context);
-        return restart(context, packageName, null);
+        return restart(context, packageName, 0L);
     }
 
-    public static Result restart(Context context, String packageName, String applyRequest) {
+    public static Result restart(Context context, String packageName, long generation) {
         if (packageName == null) {
             return new Result(Status.NOT_INSTALLED, null, null);
         }
         try {
             Intent restart = new Intent().setComponent(new ComponentName(packageName,
                     "dev.moduled.runtime.RestartActivity"))
-                    .putExtra(dev.moduled.core.BridgeContract.KEY_APPLY_REQUEST, applyRequest);
+                    .putExtra(dev.moduled.core.BridgeContract.KEY_GENERATION, generation);
             if (context instanceof Activity
                     && context.getPackageManager().resolveActivity(restart, 0) != null) {
                 ((Activity) context).startActivityForResult(restart, 7301);

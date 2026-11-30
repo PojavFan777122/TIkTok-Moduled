@@ -125,41 +125,33 @@ public class BridgeSnapshotSourceTest {
         assertEquals(1, cached.value().modules.size());
     }
 
-    @Test public void completedBootstrapReportsExactRequestGenerationAndSession() throws Exception {
+    @Test public void completedBootstrapDoesNotSendLoadReports() throws Exception {
         provider.publish(7, false);
         RuntimeBootstrap runtime = RuntimeBootstrap.init(RuntimeOptions.builder(RuntimeEnvironment.getApplication())
                 .storageRoot(root).build());
-        Bundle receipt = provider.receipt;
-        assertNotNull(receipt);
-        assertEquals("apply-token", receipt.getString(BridgeContract.KEY_APPLY_REQUEST));
-        assertEquals(7, receipt.getLong(BridgeContract.KEY_GENERATION));
-        assertEquals(runtime.log().sessionId(), receipt.getString(BridgeContract.KEY_SESSION_ID));
-        assertEquals(RuntimeEnvironment.getApplication().getPackageName(), receipt.getString(BridgeContract.KEY_PROCESS_NAME));
-        assertFalse(receipt.getBoolean(BridgeContract.KEY_SAFE_MODE));
-        assertTrue(receipt.getStringArrayList(BridgeContract.KEY_STARTED_MODULES).isEmpty());
+        assertEquals(7, runtime.snapshotData().snapshot.generation);
+        assertEquals(Collections.singletonList(BridgeContract.METHOD_GET_SNAPSHOT), provider.methods);
     }
 
-    @Test public void preparationFailureIsNotReportedAsAStartedModule() throws Exception {
+    @Test public void preparationFailureDoesNotPreventHostBootstrap() throws Exception {
         provider.manifest = MANIFEST.replace("test.module", "wrong.module").getBytes(StandardCharsets.UTF_8);
         provider.publish(7, true);
         RuntimeBootstrap runtime = RuntimeBootstrap.init(RuntimeOptions.builder(RuntimeEnvironment.getApplication())
                 .storageRoot(root).build());
         assertTrue(runtime.moduleStates().isEmpty());
-        assertNotNull(provider.receipt);
-        assertTrue(provider.receipt.getStringArrayList(BridgeContract.KEY_STARTED_MODULES).isEmpty());
+        assertNotNull(runtime.snapshotData());
     }
 
-    @Test public void cachedFallbackCannotAcknowledgeCurrentApplyRequest() throws Exception {
+    @Test public void cachedFallbackStillBootstrapsWithoutManager() throws Exception {
         assertTrue(load().isOk());
         provider.reject = true;
         RuntimeBootstrap runtime = RuntimeBootstrap.init(RuntimeOptions.builder(RuntimeEnvironment.getApplication())
                 .storageRoot(root).build());
         assertNotNull(runtime.snapshotData());
-        assertNull(runtime.snapshotData().applyRequest);
-        assertNull(provider.receipt);
+        assertTrue(runtime.snapshotData().stale);
     }
 
-    @Test public void safeModeIsExplicitInLoadReceipt() {
+    @Test public void safeModeStillBlocksModulesWithoutLoadReports() {
         File state = new File(ModulePaths.snapshotsDir(root.toPath()).toFile(), "safe-mode.state");
         SafeModeController seed = SafeModeController.create(state, log);
         seed.recordCrashEvent("one");
@@ -167,8 +159,8 @@ public class BridgeSnapshotSourceTest {
         RuntimeBootstrap runtime = RuntimeBootstrap.init(RuntimeOptions.builder(RuntimeEnvironment.getApplication())
                 .storageRoot(root).build());
         assertTrue(runtime.isSafeMode());
-        assertNotNull(provider.receipt);
-        assertTrue(provider.receipt.getBoolean(BridgeContract.KEY_SAFE_MODE));
+        assertTrue(runtime.moduleStates().isEmpty());
+        assertEquals(Collections.singletonList(BridgeContract.METHOD_GET_SNAPSHOT), provider.methods);
     }
 
     private static final class TestProvider extends ContentProvider {
@@ -177,7 +169,7 @@ public class BridgeSnapshotSourceTest {
         byte[] manifest;
         String json;
         boolean reject;
-        Bundle receipt;
+        final java.util.List<String> methods = new java.util.ArrayList<>();
         TestProvider(File source) { this.source = source; }
         void publish(long generation, boolean enabled) throws Exception {
             Files.write(new File(source, "dex").toPath(), TestDex.validHeader());
@@ -188,17 +180,11 @@ public class BridgeSnapshotSourceTest {
                             Hashing.sha256Hex(config), enabled))));
         }
         @Override public Bundle call(String method, String arg, Bundle extras) {
-            if (BridgeContract.METHOD_REPORT_LOAD.equals(method)) {
-                receipt = new Bundle(extras);
-                Bundle accepted = new Bundle();
-                accepted.putBoolean(BridgeContract.KEY_OK, true);
-                return accepted;
-            }
+            methods.add(method);
             Bundle response = new Bundle();
             response.putBoolean(BridgeContract.KEY_OK, !reject);
             response.putString(BridgeContract.KEY_ERROR_CODE, "BRIDGE_HOST_NOT_PATCHED");
             response.putString(BridgeContract.KEY_SNAPSHOT_JSON, json);
-            response.putString(BridgeContract.KEY_APPLY_REQUEST, "apply-token");
             return response;
         }
         @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {

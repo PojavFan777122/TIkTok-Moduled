@@ -13,7 +13,6 @@ import dev.moduled.core.Result;
 import dev.moduled.core.Snapshot;
 import dev.moduled.core.SnapshotCodec;
 import dev.moduled.manager.storage.ModuleRecord;
-import dev.moduled.manager.storage.ApplyRequestStore;
 import dev.moduled.manager.storage.ModuleStore;
 import dev.moduled.manager.storage.SnapshotStore;
 import java.io.File;
@@ -77,12 +76,7 @@ public final class BridgeProvider extends ContentProvider {
         }
         switch (method) {
             case BridgeContract.METHOD_GET_SNAPSHOT:
-                return fillSnapshot(response, caller.value());
-            case BridgeContract.METHOD_REPORT_LOAD:
-                if (!new ApplyRequestStore(contextOrThrow()).record(caller.value(), extras)) {
-                    return reject(response, "LOAD_REPORT_REJECTED", "Load report does not match the pending apply request");
-                }
-                return response;
+                return fillSnapshot(response);
             case BridgeContract.METHOD_GET_MODULE_STATE:
                 return fillModuleState(response, arg);
             case BridgeContract.METHOD_GET_DIAGNOSTICS:
@@ -103,7 +97,7 @@ public final class BridgeProvider extends ContentProvider {
         }
     }
 
-    private Bundle fillSnapshot(Bundle response, String caller) {
+    private Bundle fillSnapshot(Bundle response) {
         Result<Snapshot> active = snapshots.active();
         if (!active.isOk()) {
             return reject(response, active.errorCode(),
@@ -112,8 +106,6 @@ public final class BridgeProvider extends ContentProvider {
         Snapshot snapshot = active.value();
         response.putString(BridgeContract.KEY_SNAPSHOT_JSON, SnapshotCodec.encode(snapshot));
         response.putLong(BridgeContract.KEY_GENERATION, snapshot.generation);
-        response.putString(BridgeContract.KEY_APPLY_REQUEST,
-                new ApplyRequestStore(contextOrThrow()).tokenFor(caller, snapshot.generation));
         response.putLong(BridgeContract.KEY_CREATED_WALL_MS, snapshot.createdWallMs);
         // Возраст снимка виден runtime и UI: устаревание не скрывается (§5.2).
         response.putBoolean(BridgeContract.KEY_STALE,
