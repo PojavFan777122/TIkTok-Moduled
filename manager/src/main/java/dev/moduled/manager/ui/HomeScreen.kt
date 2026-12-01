@@ -122,18 +122,6 @@ fun HomeScreen(
                 onOpenPatcher = onOpenPatcher,
             )
             SummaryCard(data)
-            SectionCard(
-                title = stringResource(R.string.main_installed_title),
-                records = data?.installed.orEmpty(),
-                active = false,
-                available = data?.stateAvailable ?: false,
-            )
-            SectionCard(
-                title = stringResource(R.string.main_active_title),
-                records = data?.active.orEmpty(),
-                active = true,
-                available = data?.stateAvailable ?: false,
-            )
             NewModulesCard(data?.newModules.orEmpty())
             StatusCard(data)
             LinksCard(context)
@@ -212,159 +200,29 @@ private fun TikTokStatusCard(
 
 @Composable
 private fun SummaryCard(data: HomeData?) {
-    Column {
-        SectionHeading(stringResource(R.string.main_your_modules))
-        Spacer(Modifier.height(ModuledSpacing.item))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ModuledSpacing.section),
-        ) {
-            Metric(
-                label = stringResource(R.string.main_metric_installed),
-                value = data?.installed?.size?.toString() ?: "—",
-                modifier = Modifier.weight(1f),
-            )
-            Metric(
-                label = stringResource(R.string.main_metric_enabled),
-                value = data?.active?.size?.toString() ?: "—",
-                modifier = Modifier.weight(1f),
-                active = true,
-            )
-        }
-        Spacer(Modifier.height(ModuledSpacing.section))
-        Text(
-            text = if (data == null || !data.stateAvailable) {
-                stringResource(R.string.main_state_unavailable)
-            } else {
-                stringResource(R.string.main_modules_summary, data.installed.size, data.active.size)
-            },
-            modifier = Modifier.padding(horizontal = 4.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun Metric(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    active: Boolean = false,
-) {
+    val enabled = if (data?.stateAvailable == true) data.active.size.toString() else "—"
     Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = if (active) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer
-            else MaterialTheme.colorScheme.onSurface,
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.displaySmall,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SectionCard(
-    title: String,
-    records: List<ModuleRecord>,
-    active: Boolean,
-    available: Boolean,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(ModuledSpacing.item)) {
-        SectionHeading(title)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        ) {
-            if (!available) {
-                Text(
-                    text = stringResource(R.string.main_state_unavailable),
-                    modifier = Modifier.padding(ModuledSpacing.card),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (records.isEmpty()) {
-                Text(
-                    text = stringResource(if (active) R.string.main_active_empty else R.string.main_installed_empty),
-                    modifier = Modifier.padding(ModuledSpacing.card),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Column(modifier = Modifier.padding(ModuledSpacing.card)) {
-                    records.forEachIndexed { index, record ->
-                        if (index > 0) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = ModuledSpacing.item))
-                        }
-                        ModuleRow(record, active)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModuleRow(record: ModuleRecord, active: Boolean) {
-    Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
-        Surface(
-            modifier = Modifier.size(40.dp),
-            shape = CircleShape,
-            color = if (active) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHighest
-            },
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (active) Icons.Default.CheckCircle else Icons.Default.Extension,
-                    contentDescription = null,
-                    tint = if (active) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp),
-        ) {
+            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.size(10.dp))
             Text(
-                text = displayName(record),
+                text = stringResource(R.string.main_metric_enabled),
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
-                text = record.id(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = enabled,
+                style = MaterialTheme.typography.headlineMedium,
             )
         }
-        StatusBadge(
-            text = stringResource(if (active) R.string.modules_state_enabled else R.string.catalog_installed),
-            tone = if (active) StatusTone.POSITIVE else StatusTone.NEUTRAL,
-        )
     }
 }
 
