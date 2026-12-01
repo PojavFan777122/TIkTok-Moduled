@@ -1,6 +1,6 @@
 # ◈ TikTok-Moduled
 
-### A Material 3 toolkit for patching TikTok and running isolated modules
+### Patch TikTok APKs and manage Android modules
 
 <p align="center">
   <strong>Patch · Sign · Install · Extend</strong><br>
@@ -14,10 +14,17 @@
   <img src="https://img.shields.io/badge/UI-Material%203-6750A4.svg" alt="Material 3">
 </p>
 
-> [!WARNING]
-> This is an early development build. Make a backup of the original APK and your
-> data before experimenting. A patched APK is a separate application build and
-> may require uninstalling the original package when its signing certificate differs.
+TModules is an Android app for patching a TikTok APK with a runtime, then
+installing and managing DEX modules. The current stable manager is **1.0.3**.
+It supports ARM64 and ARMv7 devices; existing DEX modules do not need an
+architecture-specific rebuild.
+
+> [!IMPORTANT]
+> A patched TikTok APK may use a different signing certificate from the original.
+> Android may require uninstalling the original TikTok before installing the
+> patched APK. Back up anything important first.
+
+**[Download TModules 1.0.3](https://github.com/RubCut/TIkTok-Moduled/releases/download/v1.0.3/tmoduled-manager-9.apk)** · [Release notes](docs/releases/1.0.3.md) · [All releases](https://github.com/RubCut/TIkTok-Moduled/releases)
 
 ## ✦ What is it?
 
@@ -39,7 +46,7 @@ The project is designed around three principles:
 - **APK analysis and planning** before any write operation.
 - **Runtime DEX injection** as the next `classesN.dex` entry, with duplicate/repatch checks.
 - **Host Application preserved** with bootstrap inserted after `attachBaseContext`.
-- **Pine ART hook backend** bundled for `arm64-v8a` and `armeabi-v7a` payloads.
+- **ARM64 and ARMv7 support** for the manager, patcher and Pine ART hook backend.
 - **Automatic first-run signing key** stored in the manager's private storage and reused for updates.
 - **Custom signing** through an imported JKS or PKCS#12 keystore, alias selection and in-memory passwords.
 - **APK Signature Scheme v1/v2/v3** signing followed by verification.
@@ -47,7 +54,19 @@ The project is designed around three principles:
 - **Bundled sample and configurable region modules** for TikTok.
 - **Per-module factory config files** applied on first install and restored with **Reset config**.
 
-## ▲ Quick start
+## ▲ Install and patch
+
+1. Download and install [TModules 1.0.3](https://github.com/RubCut/TIkTok-Moduled/releases/download/v1.0.3/tmoduled-manager-9.apk).
+2. Open **Patcher**, select the original TikTok APK and choose the ABI for your device.
+3. Review the patch plan, then tap **Patch and sign**.
+4. Install the patched APK produced by TModules.
+5. Install modules from **Modules** or **Catalog**, enable the ones you want, and tap **Apply changes**.
+
+The 1.0.3 manager APK is signed with the same certificate as 1.0.2, so it can be
+installed as an update while keeping manager data. The patched TikTok APK has its
+own signing key; keep that key backed up for future patched APK updates.
+
+## Build from source
 
 ### 1. Build the manager
 
@@ -103,6 +122,12 @@ logs or reports.
 
 # Standalone ad filtering module (import its ZIP through the manager)
 ./gradlew :ad-block-module:test :ad-block-module:packageModule
+
+# TikTok You user badges (import its ZIP through the manager)
+./gradlew :tiktok-you-badges-module:test :tiktok-you-badges-module:packageModule
+
+# Standalone TikTok You community badges (import its ZIP through the manager)
+./gradlew :tiktokyou-badges-module:test :tiktokyou-badges-module:packageModule
 ```
 
 The runtime payload is assembled automatically by `:manager:bundleRuntimeDex`.
@@ -134,6 +159,10 @@ the real APK test, total memory limits and the remaining device checks.
 | `region-module` | Bundled configurable region and telephony module |
 | `always-on-banner-module` | Standalone profile banner flags with reader discovery across updates |
 | `ad-block-module` | Standalone ad post/search-card filtering and splash ad flags ([details](docs/AD_BLOCK_MODULE.md)) |
+| `tiktok-you-badges-module` | Public TikTok You user badges with custom images and offline cache ([details](docs/TIKTOK_YOU_BADGES_MODULE.md)) |
+| `tiktokyou-badges-module` | TikTok You community badges by account UID, with an offline cache ([details](docs/TIKTOKYOU_BADGES_MODULE.md)) |
+| `auto-streak-module` | TikTok streak auto-renewal |
+| `video-date-module` | Video publication date display |
 | `inapp-manager` | Optional manager module running inside the host |
 | `site` | Static module catalog |
 
@@ -141,16 +170,21 @@ the real APK test, total memory limits and the remaining device checks.
 
 - **Minimum Android API:** 28 for the manager; runtime payload follows the
   project minimum API configuration.
-- **Native hook payloads:** `arm64-v8a`, `armeabi-v7a`.
+- **Supported ABIs:** `arm64-v8a` and `armeabi-v7a` for the manager and runtime hook.
 - **Hook backend:** Pine 0.3.0; runtime rejects Android API above 35.
+- **ARMv7 device check:** the manager, runtime hook and all bundled modules work
+  on the tested device. Of the custom modules checked there, one did not work;
+  custom-module compatibility depends on its code and the TikTok version.
+- **Module formats:** Java/Kotlin DEX modules are ABI-independent. A module that
+  includes its own native `.so` must provide a library for the device ABI.
 - **Input:** base APKs are supported; split APK workflows are intentionally
   reported rather than silently guessed.
 - **Target versions:** compatibility is analyzed from the selected APK. The
   project does not pretend that every TikTok release has the same internals.
 
-An x86 emulator can build and inspect the manager, but it cannot validate the
-ARM native hook payload. End-to-end ART-hook validation still requires a
-compatible ARM device or ARM emulator.
+An x86 emulator can build and inspect the manager, but it cannot validate ARM
+native libraries or device-specific TikTok behavior. The ARMv7 results above
+describe the tested device, not every TikTok release or custom module.
 
 ## ▣ Trust and privacy
 
@@ -176,11 +210,10 @@ place.
 
 ## Status
 
-The source build, runtime DEX packaging, APK signing and static patch
-verification are working. Device validation of the Pine ART hook is still
-pending on a compatible ARM environment. This status is deliberately kept
-explicit so that a successful build is not confused with complete device
-coverage.
+The stable manager release is 1.0.3. ARM64 and ARMv7 payloads are included in the
+release APK. Bundled modules have been verified on ARMv7; one tested custom
+module remains incompatible. See [the 1.0.3 release notes](docs/releases/1.0.3.md)
+for the release contents and checks.
 
 ## License
 
