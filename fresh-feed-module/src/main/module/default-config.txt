@@ -1,0 +1,2 @@
+# Fresh feed: videos older than this many days are hidden from the feed
+max_age_days=7 
