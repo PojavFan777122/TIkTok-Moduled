@@ -1,0 +1,10 @@
+{
+  "id": "dev.moduled.freshfeed",
+  "name": "Fresh feed",
+  "description": "Hides videos older than max_age_days from feed lists. Experimental.",
+  "version": "0.1.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "entrypoint": "dev.moduled.fresh.FreshFeedModule",
+  "targetPackages": ["com.zhiliaoapp.musically"]
+} 
